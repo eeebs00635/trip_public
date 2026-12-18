@@ -919,11 +919,10 @@ const TEMPLATES = { flights: FLIGHT, trains: RIDE,
   hotels: { inDate: "", outDate: "", name: "", room: "", breakfast: "", checkIn: ":", checkOut: ":", address: "", note: "" } };
 
 function topLinks(t, here) {
-  const L = [];
+  const L = [`<a class="link" href="#/">🏠 내 여행 목록 click →</a>`];   // 순서: 내 여행 목록 → (준비) → 일정 지도 → 가계부
   if (here !== "prep") L.push(`<a class="link" href="#/trip/${t.id}">📋 준비 페이지 보기 click →</a>`);
   if (here !== "plan") L.push(`<a class="link" href="#/trip/${t.id}/plan">🗺️ 일자별 이동 지도 보기 click →</a>`);
   if (here !== "budget") L.push(`<a class="link" href="#/trip/${t.id}/budget">💰 가계부 보기 click →</a>`);
-  L.push(`<a class="link" href="#/">🏠 내 여행 목록 click →</a>`);
   return L.join("");
 }
 const stampHTML = t => `<div class="stamp"><b>${esc((t.city || t.dest || "").toUpperCase())}</b><span>✈ TRAVEL ✈</span><small>${esc(t.start.replace(/-/g, "."))}</small></div>`;
