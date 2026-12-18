@@ -25,6 +25,15 @@
          background-color:var(--paper);
          background-image:linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px); background-size:22px 22px; }
   main { max-width:760px; margin:0 auto; padding:0 0 70px; }
+  /* 준비 페이지: 신혼여행 체크리스트와 같은 줄 노트 (빨간 여백선 + 가로줄) */
+  body.lined { background-color:#fffefa; background-size:auto;
+               background-image:linear-gradient(90deg, transparent 38px, #f6c9c9 38px 39px, transparent 39px),
+                                repeating-linear-gradient(180deg, transparent 0 35px, #e4e6ee 35px 36px); }
+  body.lined .torn { padding-left:52px; }
+  body.lined .links, body.lined .card { margin-left:52px; margin-right:18px; }
+  body.lined .foot { margin-left:52px; }
+  body.lined #count { flex-basis:auto; margin-left:auto; font-size:1.5rem; }
+  body.lined .card > h2:has(#count) { padding-right:0; }
   a { color:var(--pen); }
 
   /* 제목: 붓 칠 형광펜 */
@@ -793,7 +802,7 @@ function route() {
   const [path, qs] = (location.hash.slice(1) || "/").split("?");
   const q = new URLSearchParams(qs || ""), p = path.split("/").filter(Boolean);
   scrollTo(0, 0);
-  rerender = null;
+  rerender = null; document.body.classList.remove("lined");
   if (p[0] === "auth") { syncStop(); return viewAuth(q); }
   if (!auth) { syncStop(); return viewLogin(); }           // 로그인해야 쓸 수 있어요
   if (p[0] === "join") { syncStop(); return viewJoin(p[1]); }
@@ -975,6 +984,7 @@ function timeMask(el) {
 }
 function viewPrep(t) {
   rerender = () => viewPrep(t);
+  document.body.classList.add("lined");
   if (t.transports) { t.flights = t.transports.map(({ number, ...f }) => ({ ...f, company: [f.company, number].filter(Boolean).join(" ") })); delete t.transports; }   // 예전 형식 → 항공편으로 옮김
   t.flights = t.flights || []; t.trains = t.trains || []; save();
   const editing = viewPrep.editing || {};
