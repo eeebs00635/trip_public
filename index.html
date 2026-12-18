@@ -168,7 +168,6 @@
   .food-i small { display:block; color:var(--sub); } .food-i small::before { content:""; }
   .food-i .dist { flex:none; align-self:center; background:var(--pen-l); color:var(--pen-d); font-weight:700; font-size:.85rem; padding:0 8px; border-radius:999px; }
   .pin { background:var(--pen); color:#fff; border:2px solid #fff; border-radius:50%; display:grid; place-items:center; font-size:11px; font-weight:700; box-shadow:0 1px 4px #0005; }
-  .mover { background:var(--yel); border:3px solid var(--pen); border-radius:50%; box-shadow:0 0 0 4px #ffe08a99; }
   /* 일정 편집 */
   .ed-stop { background:#ffffffd9; border:1.8px dashed #c9cff3; border-radius:10px; padding:10px; margin-bottom:8px; display:grid; gap:6px; }
   .ed-row { display:grid; grid-template-columns:90px 1fr; gap:6px; }
@@ -776,11 +775,10 @@ async function viewJoin(code) {
 }
 
 /* ---------- 화면 전환 (#/ , #/trip/아이디 , #/trip/아이디/plan , #/trip/아이디/budget) ---------- */
-let map = null, anim = null;
+let map = null;
 function route() {
   if (map) { map.remove(); map = null; }
   app.onclick = app.oninput = app.onchange = null; viewPrep.editing = {};
-  if (anim) anim.playing = false;
   const [path, qs] = (location.hash.slice(1) || "/").split("?");
   const q = new URLSearchParams(qs || ""), p = path.split("/").filter(Boolean);
   scrollTo(0, 0);
@@ -1147,7 +1145,7 @@ function viewPlan(t, q) {
   <section class="card" style="margin-top:30px"><h2><span class="no">1</span> <span class="t">날짜 선택</span></h2>${ART.suitcase}<div class="tabs" id="tabs"></div></section>
   <section class="card"><h2><span class="no">2</span> <span class="t">동선 지도</span></h2>${ART.bus}
     <div id="map"></div>
-    <div class="controls"><button class="main" id="play">▶ 재생</button><button id="reset">↺ 처음부터</button><button class="dark" id="edit">✏️ 일정 편집</button><span id="speeds"></span></div>
+    <div class="controls"><button class="dark" id="edit">✏️ 일정 편집</button></div>
     <div class="legend">${Object.values(MODES).map(m => `<span><i style="background:${m.color}"></i>${m.name}</span>`).join("")}</div>
   </section>
   <section class="card sheet"><h2><span class="no">3</span> <span class="t">일정</span> <small>일정을 누르면 근처 맛집과 [가계부 작성]이 보여요</small></h2>${ART.camera}
@@ -1158,16 +1156,14 @@ function viewPlan(t, q) {
   map = L.map($("#map"));
   L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "&copy; OpenStreetMap" }).addTo(map);
   const layer = L.layerGroup().addTo(map);
-  const mover = L.marker([0, 0], { icon: L.divIcon({ className: "mover", iconSize: [16, 16] }), zIndexOffset: 1000 });
   let segs = [], markers = [];
-  anim = { seg: 0, t: 0, playing: false, last: 0 };
 
   function tabs() {
     $("#tabs").innerHTML = `<button class="${st.view < 0 ? "on" : ""}" data-v="-1">전체</button>` +
       t.days.map((d, i) => `<button class="${i === st.view ? "on" : ""}" data-v="${i}">${esc(d.label)}</button>`).join("");
   }
   function draw(mapOnly) {
-    stop(); layer.clearLayers(); segs = []; markers = [];
+    layer.clearLayers(); segs = []; markers = [];
     const days = st.view < 0 ? t.days : [t.days[st.view]], bounds = [];
     let num = 0, html = "";
     days.forEach(d => {
@@ -1182,7 +1178,7 @@ function viewPlan(t, q) {
           `<div class="bd"><b>${esc(s.name)}</b><small>${s.mode && MODES[s.mode] ? MODES[s.mode].icon : ""} ${linkify(s.note)}</small></div><div class="food" hidden></div></li>`;
         if (i > 0) {
           const a = stops[i - 1], mo = MODES[s.mode] || MODES.walk;
-          const line = L.polyline([[a.lat, a.lng], [s.lat, s.lng]], { color: mo.color, weight: 5, opacity: .35, dashArray: mo.dash }).addTo(layer);
+          const line = L.polyline([[a.lat, a.lng], [s.lat, s.lng]], { color: mo.color, weight: 5, opacity: .85, dashArray: mo.dash }).addTo(layer);
           segs.push({ a, b: s, line, mk: markers.length - 1 });
         }
       });
@@ -1197,24 +1193,9 @@ function viewPlan(t, q) {
     else { map.setView([30, 20], 2);       // 여행지 위치가 없으면 다시 찾아서 옮김
       geocode(placeQuery(t)).then(r => { if (r[0]) { t.center = { lat: +r[0].lat, lng: +r[0].lon }; save(); if (map && !markers.length) map.setView([t.center.lat, t.center.lng], 11); } }).catch(() => {}); }
   }
-  function stop() { anim.playing = false; const p = $("#play"); if (p) p.textContent = "▶ 재생"; }
-  function reset() { stop(); anim.seg = 0; anim.t = 0; segs.forEach(s => s.line.setStyle({ opacity: .35 })); mover.remove(); }
-  function frame(ts) {
-    if (!anim.playing || !map) return;
-    anim.t += (ts - anim.last) * st.speed / 1500; anim.last = ts;
-    while (anim.t >= 1 && anim.seg < segs.length) { const s = segs[anim.seg]; s.line.setStyle({ opacity: 1 }); markers[s.mk].openPopup(); anim.t -= 1; anim.seg++; }
-    if (anim.seg >= segs.length) { stop(); anim.seg = 0; anim.t = 0; return; }
-    const s = segs[anim.seg]; mover.setLatLng([s.a.lat + (s.b.lat - s.a.lat) * anim.t, s.a.lng + (s.b.lng - s.a.lng) * anim.t]);
-    requestAnimationFrame(frame);
-  }
-  $("#play").onclick = () => { if (anim.playing) return stop(); if (!segs.length) return; if (!anim.seg && !anim.t) reset();
-    mover.addTo(map); anim.playing = true; anim.last = performance.now(); $("#play").textContent = "⏸ 일시정지"; requestAnimationFrame(frame); };
-  $("#reset").onclick = reset;
-  $("#speeds").innerHTML = [0.5, 1, 2, 4].map(v => `<button class="${v === 1 ? "on" : ""}" data-sp="${v}">${v}×</button>`).join(" ");
-  $("#speeds").onclick = e => { const b = e.target.closest("[data-sp]"); if (!b) return; st.speed = +b.dataset.sp; $$("#speeds button").forEach(x => x.classList.toggle("on", x === b)); };
-  $("#tabs").onclick = e => { const b = e.target.closest("[data-v]"); if (!b) return; st.view = +b.dataset.v; reset(); tabs(); draw();
+  $("#tabs").onclick = e => { const b = e.target.closest("[data-v]"); if (!b) return; st.view = +b.dataset.v; tabs(); draw();
     if (st.view >= 0) prefetchFood(t.days[st.view].stops.filter(okStop)); };
-  $("#edit").onclick = () => { st.editing = true; $("#bar").hidden = false; reset(); draw(); };
+  $("#edit").onclick = () => { st.editing = true; $("#bar").hidden = false; draw(); };
   $("#done").onclick = () => { st.editing = false; $("#bar").hidden = true; draw(); };
 
   /* 일정 목록 클릭: 지도 이동 + 맛집 + 가계부 작성 */
