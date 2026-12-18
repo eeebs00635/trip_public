@@ -209,6 +209,8 @@
   .payers { display:flex; flex-wrap:wrap; gap:6px; margin:8px 0; align-items:center; }
   .payers span { display:inline-flex; gap:4px; align-items:center; padding:0 4px 0 10px; border:2px solid var(--pen); border-radius:999px; color:var(--pen-d); font-weight:700; background:#fff; }
   .payers span button { border:0; padding:0 4px; color:#b33; background:none; }
+  button.kakao { background:#fee500; border-color:#e0c800; color:#191919; }
+  .mem { display:inline-block; padding:0 10px; border:2px solid var(--pen); border-radius:999px; background:#fff; color:var(--pen-d); font-weight:700; margin:2px; }
   #sync { position:fixed; left:10px; bottom:10px; z-index:2500; padding:2px 12px; border:2px solid var(--pen); border-radius:999px; background:#fffffff2; color:var(--pen-d); font-weight:700; font-size:.9rem; box-shadow:2px 2px 0 var(--pen-l); }
   #viewer { position:fixed; inset:0; z-index:3000; background:#0009; display:grid; place-items:center; padding:14px; }
   .viewer-card { width:min(700px,100%); max-height:92vh; display:flex; flex-direction:column; background:#fff; border-radius:14px; padding:10px; }
@@ -459,14 +461,81 @@ function geocode(q) {
 }
 
 /* =====================================================================
-   👥 일행과 함께 편집 — Firebase 실시간 데이터베이스(무료)에 여행을 올려 같이 고침
-   - 여행은 trips/<긴 코드> 아래에 저장. 링크(코드)를 아는 사람만 열 수 있음
-   - 구역(체크리스트·항공·기차·숙박·일정·가계부 항목 하나하나) 단위로 바뀐 것만 올림
-   - 서로 다른 구역을 동시에 고치면 둘 다 살아남고, 같은 구역을 동시에 고치면 마지막 저장이 남음
+   👤 카카오 로그인 → Firebase 로그인
+   - [카카오로 로그인] → Cloudflare Worker(/login) → 카카오 → Worker가 Firebase 로그인 토큰을 만들어
+     index.html#/auth?token=… 으로 돌려보냄 → 여기서 Firebase 로그인 열쇠(idToken)로 바꿔 이 기기에 보관
+   - Firebase 웹 설정값(apiKey 등)은 공개돼도 되는 값이에요. 서비스 계정 키는 Worker Secret에만 있어요.
    ===================================================================== */
-const DB_KEY = "travel-note:db";
-const okDb = u => { try { const h = new URL(/^https?:/.test(u) ? u : "https://" + u).hostname;
-  return /^[a-z0-9-]+\.(firebaseio\.com|[a-z0-9-]+\.firebasedatabase\.app)$/.test(h) ? "https://" + h : ""; } catch (e) { return ""; } };
+const AUTH_WORKER = "https://trip-note-auth.eunbi5276.workers.dev";
+const FIREBASE = { apiKey: "AIzaSyChU97LSw9jcH1pI16kMjVr08hRlIbkWdA", databaseURL: "https://trip-note-87764-default-rtdb.asia-southeast1.firebasedatabase.app" };
+const DB = FIREBASE.databaseURL;
+const AUTH_KEY = "travel-note:auth", AFTER_KEY = "travel-note:after-login", NAME_KEY = "travel-note:name";
+let auth = null;
+try { auth = JSON.parse(localStorage.getItem(AUTH_KEY)); } catch (e) {}
+const myName = () => localStorage.getItem(NAME_KEY) || "";
+const jwtUid = tok => { try { const p = JSON.parse(atob(tok.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))); return p.user_id || p.sub; } catch (e) { return ""; } };
+function keepAuth(idToken, refreshToken, expiresIn) {
+  auth = { uid: jwtUid(idToken), idToken, refreshToken, exp: Date.now() + (+expiresIn || 3600) * 1000 };
+  localStorage.setItem(AUTH_KEY, JSON.stringify(auth));
+}
+function login(back = location.hash) {           // 로그인 뒤 돌아올 화면을 기억해 두고 카카오로 이동
+  localStorage.setItem(AFTER_KEY, back && !back.startsWith("#/auth") ? back : "#/");
+  location.href = AUTH_WORKER + "/login";
+}
+function logout() {
+  if (!confirm("로그아웃할까요? 이 기기의 여행은 그대로 남고, 함께 편집만 멈춰요.")) return;
+  syncStop(); auth = null; localStorage.removeItem(AUTH_KEY); route();
+}
+async function finishLogin(customToken) {         // Worker가 준 토큰 → Firebase 로그인
+  const r = await fetch("https://identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key=" + FIREBASE.apiKey,
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: customToken, returnSecureToken: true }) });
+  const j = await r.json();
+  if (!r.ok) throw new Error((j.error && j.error.message) || r.status);
+  keepAuth(j.idToken, j.refreshToken, j.expiresIn);
+}
+async function idToken(force) {                   // 1시간마다 바뀌는 로그인 열쇠를 자동으로 새로 받음
+  if (!auth) return null;
+  if (!force && auth.exp - Date.now() > 5 * 60e3) return auth.idToken;
+  const r = await fetch("https://securetoken.googleapis.com/v1/token?key=" + FIREBASE.apiKey,
+    { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: "grant_type=refresh_token&refresh_token=" + encodeURIComponent(auth.refreshToken) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    if (r.status === 400 || r.status === 401) { auth = null; localStorage.removeItem(AUTH_KEY); }   // 로그인이 만료됨
+    throw new Error("로그인이 만료됐어요");
+  }
+  keepAuth(j.id_token, j.refresh_token, j.expires_in);
+  return auth.idToken;
+}
+async function db(path, method = "GET", body) {   // Firebase 실시간 데이터베이스 읽기·쓰기 (로그인 열쇠 첨부)
+  for (let i = 0; i < 2; i++) {
+    const r = await fetch(`${DB}/${path}.json?auth=${await idToken(i > 0)}`, { method, body: body === undefined ? undefined : JSON.stringify(body) });
+    if (r.status === 401 && i === 0) continue;
+    if (r.status === 401 || r.status === 403) throw new Error("권한이 없어요");
+    if (!r.ok) throw new Error("서버 오류 " + r.status);
+    return r.json();
+  }
+}
+async function viewAuth(q) {                      // #/auth?token=…
+  app.innerHTML = `<div class="top"><h1><span class="brush">👤 로그인 중…</span></h1></div><section class="card" style="margin-top:24px"><div class="box" id="auth-box">잠시만 기다려 주세요.</div></section>`;
+  const token = q.get("token");
+  history.replaceState(null, "", location.pathname + location.search);   // 주소창에서 토큰 지우기
+  try {
+    if (!token) throw new Error("로그인 정보가 없어요");
+    await finishLogin(token);
+    const back = localStorage.getItem(AFTER_KEY) || "#/"; localStorage.removeItem(AFTER_KEY);
+    location.replace(back);
+  } catch (e) {
+    $("#auth-box").innerHTML = `⚠️ 로그인에 실패했어요. (${esc(e.message)})<div class="btns"><button class="main" id="re-login">💬 카카오로 다시 로그인</button><a class="link" href="#/">🏠 내 여행 목록 click →</a></div>`;
+    $("#re-login").onclick = () => login(localStorage.getItem(AFTER_KEY) || "#/");
+  }
+}
+
+/* =====================================================================
+   👥 일행과 함께 편집 — 로그인한 참여자만 같은 여행을 실시간으로 고침
+   - 서버 구조: trips/<코드>/owner(만든 사람) · members/<사용자>(참여자 이름) · data(여행 내용)
+   - 참여자는 모두 같은 권한(보기·고치기·초대). 서버에서 여행을 지우는 것만 만든 사람이 할 수 있어요.
+   - 구역(체크리스트·항공·기차·숙박·일정·가계부 항목 하나하나) 단위로 바뀐 것만 올림
+   ===================================================================== */
 const SECTIONS = ["name", "dest", "city", "start", "end", "center", "checklist", "flights", "trains", "hotels", "days"];
 const listOf = v => Array.isArray(v) ? v.filter(x => x != null) : v ? Object.values(v) : [];
 function norm(k, v) {                       // 서버는 빈 목록·빈 값을 지우므로 기본값으로 맞춤
@@ -508,13 +577,19 @@ function toRaw(t) {
   return r;
 }
 const lastKey = code => "travel-note:sync:" + code;
-const sync = { t: null, es: null, mirror: undefined, last: {}, timer: 0 };
+const sync = { t: null, es: null, mirror: undefined, last: {}, timer: 0, retry: 0 };
 function setSync(msg) { const b = document.getElementById("sync"); b.hidden = !sync.t; b.textContent = "👥 " + msg; const s = document.getElementById("share-state"); if (s) s.textContent = msg; }
-function syncStart(t) {
-  if (sync.t === t) return; syncStop(); if (!t.share) return;
-  Object.assign(sync, { t, mirror: undefined, last: JSON.parse(localStorage.getItem(lastKey(t.share)) || "{}") });
+async function syncStart(t, again) {
+  if (sync.t === t && !again) return;
+  if (!again) syncStop();
+  if (!t.share) return;
+  if (!again) Object.assign(sync, { t, mirror: undefined, last: JSON.parse(localStorage.getItem(lastKey(t.share)) || "{}") });
+  if (!auth) { setSync("🔒 카카오 로그인이 필요해요"); return; }
   setSync("연결 중…");
-  const es = sync.es = new EventSource(`${t.shareDb}/trips/${t.share}.json`);
+  let tok; try { tok = await idToken(); } catch (e) { setSync("🔒 다시 로그인해 주세요"); return; }
+  if (sync.t !== t) return;
+  if (sync.es) sync.es.close();
+  const es = sync.es = new EventSource(`${DB}/trips/${t.share}/data.json?auth=${tok}`);
   const on = e => {
     const { path, data } = JSON.parse(e.data);
     const setAt = (p, v) => {                   // 경로("budget/items/abc")에 값 넣기 · null이면 지우기
@@ -526,11 +601,15 @@ function syncStart(t) {
     };
     if (e.type === "put") setAt(path, data);
     else for (const [k, v] of Object.entries(data || {})) setAt(path + "/" + k, v);   // 여러 곳을 한꺼번에 바꾼 경우
-    onRemote();
+    sync.retry = 0; onRemote();
   };
   es.addEventListener("put", on); es.addEventListener("patch", on);
-  es.addEventListener("cancel", () => setSync("⚠️ 서버가 접근을 막았어요 (규칙 확인)"));
-  es.onerror = () => setSync("오프라인 — 연결되면 다시 맞춰요");
+  es.addEventListener("auth_revoked", () => { es.close(); idToken(true).then(() => syncStart(t, true), () => setSync("🔒 다시 로그인해 주세요")); });   // 1시간마다 열쇠 교체
+  es.addEventListener("cancel", () => { es.close(); setSync("🔒 이 여행의 참여자가 아니에요"); });
+  es.onerror = () => {
+    setSync("오프라인 — 연결되면 다시 맞춰요");
+    if (++sync.retry > 3) { es.close(); sync.retry = 0; setTimeout(() => sync.t === t && syncStart(t, true), 5000); }   // 열쇠가 바뀌었을 수 있으니 새로 연결
+  };
 }
 function syncStop() {
   if (sync.timer) { clearTimeout(sync.timer); pushNow(); }
@@ -558,7 +637,7 @@ function onRemote() {
 function schedulePush() { if (!sync.t) return; clearTimeout(sync.timer); sync.timer = setTimeout(pushNow, 700); }
 async function pushNow() {
   sync.timer = 0;
-  const t = sync.t; if (!t || !sync.mirror) return;   // 서버 내용을 받기 전엔 올리지 않음
+  const t = sync.t; if (!t || !sync.mirror || !auth) return;   // 서버 내용을 받기 전엔 올리지 않음
   const local = flatLocal(t), patch = {}, sent = {};
   for (const k of new Set([...Object.keys(local), ...Object.keys(sync.last)])) {
     const l = canon(local[k]); if (l !== (sync.last[k] ?? "null")) { patch[k] = local[k] ?? null; sent[k] = l; }
@@ -566,10 +645,12 @@ async function pushNow() {
   if (!Object.keys(patch).length) return;
   setSync("저장 중…");
   try {
-    const r = await fetch(`${t.shareDb}/trips/${t.share}.json`, { method: "PATCH", body: JSON.stringify(patch) });
-    if (!r.ok) throw new Error(r.status);
+    await db(`trips/${t.share}/data`, "PATCH", patch);
     Object.assign(sync.last, sent); localStorage.setItem(lastKey(t.share), JSON.stringify(sync.last)); setSync("✅ 실시간 저장됨");
-  } catch (e) { setSync("⚠️ 저장 못 했어요 — 잠시 뒤 다시 올려요"); setTimeout(schedulePush, 5000); }
+  } catch (e) {
+    if (e.message === "권한이 없어요") return setSync("🔒 이 여행의 참여자가 아니에요");
+    setSync("⚠️ 저장 못 했어요 — 잠시 뒤 다시 올려요"); setTimeout(schedulePush, 5000);
+  }
 }
 /* 다른 사람이 고친 내용이 오면 화면을 다시 그림 (글자 입력 중이면 칸을 벗어날 때까지 기다림) */
 let rerender = null, refreshPending = false;
@@ -582,48 +663,69 @@ function refreshView() {
 }
 app.addEventListener("focusout", () => setTimeout(() => { if (refreshPending) refreshView(); }, 0));
 function shareLink(t) {
-  const url = location.href.split("#")[0] + `#/join/${t.share}?db=${encodeURIComponent(t.shareDb.replace("https://", ""))}`;
-  const text = `✈️ '${t.name}' 같이 준비해요! 링크를 열면 일정·가계부를 함께 고칠 수 있어요.`;
+  const url = location.href.split("#")[0] + `#/join/${t.share}`;
+  const text = `✈️ '${t.name}' 같이 준비해요! 링크를 열고 카카오로 로그인하면 일정·가계부를 함께 고칠 수 있어요.`;
   if (navigator.share) return navigator.share({ title: t.name, text, url }).catch(() => {});
   navigator.clipboard.writeText(text + "\n" + url).then(() => alert("링크를 복사했어요. 카카오톡 대화방에 붙여 넣어 주세요."), () => prompt("이 링크를 복사해서 보내 주세요", url));
 }
 const newCode = () => [...crypto.getRandomValues(new Uint8Array(18))].map(b => "abcdefghijklmnopqrstuvwxyz0123456789"[b % 36]).join("");
-async function shareStart(t, dbInput, msg) {
-  const db = okDb(dbInput.trim());
-  if (!db) { msg.textContent = "Firebase 주소가 아니에요. 예: https://이름-default-rtdb.asia-southeast1.firebasedatabase.app"; return; }
-  localStorage.setItem(DB_KEY, db); msg.textContent = "서버에 올리는 중…";
+const memberOf = name => ({ name: (name || "").trim().slice(0, 20) || "일행", joined: { ".sv": "timestamp" } });
+async function shareStart(t, nameInput, msg) {
+  if (!auth) return login();
+  const name = nameInput.value.trim(); if (!name) { msg.textContent = "일행에게 보일 내 이름을 적어 주세요."; nameInput.focus(); return; }
+  localStorage.setItem(NAME_KEY, name); msg.textContent = "서버에 올리는 중…";
   const code = newCode();
-  try {
-    const r = await fetch(`${db}/trips/${code}.json`, { method: "PUT", body: JSON.stringify(toRaw(t)) });
-    if (!r.ok) throw new Error(r.status === 401 || r.status === 403 ? "서버가 거절했어요. 데이터베이스 규칙을 확인해 주세요." : "서버 오류 " + r.status);
-  } catch (e) { msg.textContent = "⚠️ " + (e.message === "Failed to fetch" ? "서버에 연결하지 못했어요. 주소를 확인해 주세요." : e.message); return; }
-  Object.assign(t, { share: code, shareDb: db });
+  try { await db(`trips/${code}`, "PATCH", { owner: auth.uid, ["members/" + auth.uid]: memberOf(name), data: toRaw(t) }); }
+  catch (e) { msg.textContent = "⚠️ " + (e.message === "권한이 없어요" ? "서버가 거절했어요. 데이터베이스 규칙을 확인해 주세요." : e.message === "Failed to fetch" ? "서버에 연결하지 못했어요." : e.message); return; }
+  t.share = code; delete t.shareDb;
   const last = {}; for (const [k, v] of Object.entries(flatLocal(t))) last[k] = canon(v);
   localStorage.setItem(lastKey(code), JSON.stringify(last)); save();
   syncStart(t); viewPrep(t); shareLink(t);
 }
-function shareStop(t) {
-  if (!confirm("이 기기에서만 공유를 끊어요. 일행 기기의 여행과 서버의 내용은 그대로 남아요. 끊을까요?")) return;
-  syncStop(); localStorage.removeItem(lastKey(t.share)); delete t.share; delete t.shareDb; save(); viewPrep(t);
+async function shareLeave(t, owner) {             // 이 기기에서 공유 끊기 (참여자 목록에서도 빠짐)
+  if (!confirm(owner ? "공유에서 나갈까요? 일행은 계속 같이 고칠 수 있고, 이 기기의 여행은 그대로 남아요."
+    : "공유에서 나갈까요? 일행 목록에서 빠지고, 이 기기의 여행은 그대로 남아요.")) return;
+  const code = t.share; syncStop();
+  if (auth) await db(`trips/${code}/members/${auth.uid}`, "DELETE").catch(() => {});
+  localStorage.removeItem(lastKey(code)); delete t.share; delete t.shareDb; save(); viewPrep(t);
 }
-/* 초대 링크 열기: #/join/<코드>?db=<주소> */
-async function viewJoin(code, q) {
-  const db = okDb(q.get("db") || "");
+async function shareDelete(t) {                   // 만든 사람만: 서버에서 공유 여행 지우기 → 모두 공유가 끝남
+  if (!confirm("서버에서 이 공유 여행을 지울까요? 모든 일행의 함께 편집이 끝나요. (각자 기기의 여행은 남아요)")) return;
+  const code = t.share; syncStop();
+  try { await db(`trips/${code}`, "DELETE"); } catch (e) { alert("지우지 못했어요: " + e.message); return syncStart(t); }
+  localStorage.removeItem(lastKey(code)); delete t.share; save(); viewPrep(t);
+}
+async function membersUI(t) {                     // 준비 페이지 ⑥: 참여자 목록
+  const box = $("#members"); if (!box || !auth) return;
+  try {
+    const [owner, members] = await Promise.all([db(`trips/${t.share}/owner`), db(`trips/${t.share}/members`)]);
+    const list = Object.entries(members || {}).sort((a, b) => (a[1].joined || 0) - (b[1].joined || 0));
+    box.innerHTML = "참여자: " + list.map(([u, m]) => `<span class="mem">${u === owner ? "👑 " : ""}${esc(m.name)}${u === auth.uid ? " (나)" : ""}</span>`).join(" ");
+    if (owner === auth.uid) $("#share-del").hidden = false;
+  } catch (e) { box.textContent = e.message === "권한이 없어요" ? "🔒 이 여행의 참여자가 아니에요. 공유에서 나간 뒤 다시 초대받아 주세요." : ""; }
+}
+/* 초대 링크 열기: #/join/<코드> */
+async function viewJoin(code) {
   const mine = trips.find(x => x.share === code);
   if (mine) { location.replace(`#/trip/${mine.id}`); return; }
-  app.innerHTML = `<div class="top"><h1><span class="brush">👥 함께 편집 초대</span></h1></div><section class="card" style="margin-top:24px"><div class="box" id="join">불러오는 중…</div></section>`;
-  const box = $("#join");
-  if (!db || !/^[a-z0-9]{18,}$/.test(code)) { box.innerHTML = `링크가 잘못됐어요. 보낸 사람에게 다시 받아 주세요.<div class="btns"><a class="link" href="#/">🏠 내 여행 목록 click →</a></div>`; return; }
-  let data;
-  try { const r = await fetch(`${db}/trips/${code}.json`); if (!r.ok) throw new Error(r.status); data = await r.json(); }
-  catch (e) { box.textContent = "⚠️ 서버에 연결하지 못했어요. 잠시 뒤 링크를 다시 열어 주세요."; return; }
-  if (!data) { box.innerHTML = `공유가 끝났거나 지워진 여행이에요.<div class="btns"><a class="link" href="#/">🏠 내 여행 목록 click →</a></div>`; return; }
-  const f = flatRaw(data), w = { dest: f.dest, city: f.city };
-  box.innerHTML = `<p><b style="font-family:'Do Hyeon';font-size:1.4rem">${esc(f.name)}</b><br>📍 ${esc(placeName(w))} · ${esc(md(f.start))} - ${esc(md(f.end))}</p>
-    <p class="hint">추가하면 이 여행이 내 여행 목록에 들어오고, 일행과 실시간으로 같이 고칠 수 있어요.</p>
-    <div class="btns"><button class="main" id="join-ok">👥 내 여행에 추가하고 같이 편집하기</button><a class="link" href="#/">취소</a></div>`;
-  $("#join-ok").onclick = () => {
-    const t = { id: uid(), share: code, shareDb: db, created: Date.now(), budget: { items: [] } }, last = {};
+  app.innerHTML = `<div class="top"><h1><span class="brush">👥 함께 편집 초대</span></h1></div><section class="card" style="margin-top:24px"><div class="box" id="join"></div></section>`;
+  const box = $("#join"), home = `<a class="link" href="#/">🏠 내 여행 목록 click →</a>`;
+  if (!/^[a-z0-9]{18,}$/.test(code)) { box.innerHTML = `링크가 잘못됐어요. 보낸 사람에게 다시 받아 주세요.<div class="btns">${home}</div>`; return; }
+  if (!auth) {
+    box.innerHTML = `<p>일행이 여행 노트에 초대했어요.<br>카카오로 로그인하면 같은 여행을 함께 볼 수 있고 고칠 수도 있어요.</p><div class="btns"><button class="main" id="join-login">💬 카카오로 로그인하고 참여하기</button>${home}</div>`;
+    $("#join-login").onclick = () => login(location.hash); return;
+  }
+  box.innerHTML = `<p>일행이 여행 노트에 초대했어요. 참여하면 내 여행 목록에 들어오고, 일행과 실시간으로 같이 고칠 수 있어요.</p>
+    <label class="ef"><span>내 이름</span><input id="join-name" value="${esc(myName())}" placeholder="일행에게 보일 이름 (예: 은비)"></label>
+    <div class="btns"><button class="main" id="join-ok">👥 참여하기</button>${home}</div><div class="msg" id="join-msg"></div>`;
+  $("#join-ok").onclick = async () => {
+    const name = $("#join-name").value.trim(); if (!name) { $("#join-msg").textContent = "이름을 적어 주세요."; return; }
+    localStorage.setItem(NAME_KEY, name); $("#join-msg").textContent = "불러오는 중…";
+    let data;
+    try { await db(`trips/${code}/members/${auth.uid}`, "PUT", memberOf(name)); data = await db(`trips/${code}/data`); }
+    catch (e) { $("#join-msg").textContent = e.message === "권한이 없어요" ? "공유가 끝났거나 지워진 여행이에요." : "⚠️ 서버에 연결하지 못했어요. 잠시 뒤 다시 눌러 주세요."; return; }
+    if (!data) { $("#join-msg").textContent = "공유가 끝났거나 지워진 여행이에요."; return; }
+    const f = flatRaw(data), t = { id: uid(), share: code, created: Date.now(), budget: { items: [] } }, last = {};
     for (const [k, v] of Object.entries(f)) { applyKey(t, k, v); last[k] = canon(v); }
     localStorage.setItem(lastKey(code), JSON.stringify(last));
     trips.push(t); save(); location.hash = `#/trip/${t.id}`;
@@ -640,7 +742,8 @@ function route() {
   const q = new URLSearchParams(qs || ""), p = path.split("/").filter(Boolean);
   scrollTo(0, 0);
   rerender = null;
-  if (p[0] === "join") { syncStop(); return viewJoin(p[1], q); }
+  if (p[0] === "auth") { syncStop(); return viewAuth(q); }
+  if (p[0] === "join") { syncStop(); return viewJoin(p[1]); }
   if (!p.length) { syncStop(); rerender = viewHome; return viewHome(); }
   const t = findTrip(p[1]);
   if (p[0] !== "trip" || !t) { location.hash = "#/"; return; }
@@ -662,6 +765,8 @@ function viewHome() {
   <div class="top">
     <h1><span class="brush">✈️ 나의 여행 노트</span></h1>
     <span class="script">여행을 만들고 준비 · 일정 · 가계부를 한 곳에서 ✍</span>
+    <div class="btns">${auth ? `<span class="msg">👤 카카오 로그인됨${myName() ? " · " + esc(myName()) : ""}</span><button class="small" id="logout">로그아웃</button>`
+      : `<button class="main kakao" id="home-login">💬 카카오로 로그인</button><span class="hint">일행과 함께 편집할 때만 필요해요</span>`}</div>
   </div>
   <section class="card" style="margin-top:20px">
     <h2><span class="no">1</span> <span class="t">내 여행</span> <small>여행을 누르면 준비 페이지가 열려요</small></h2>
@@ -699,6 +804,8 @@ function viewHome() {
     <div class="msg" id="i-msg"></div>
     <p class="hint">※ 여행 정보는 이 기기(브라우저)에만 저장돼요. 브라우저 기록을 지우면 사라질 수 있으니 가끔 백업해 두세요.</p>
   </section>`;
+  if ($("#logout")) $("#logout").onclick = logout;
+  if ($("#home-login")) $("#home-login").onclick = () => login("#/");
   $("#open-new").onclick = () => { $("#new").hidden = false; $("#open-new").hidden = true; $("#n-dest").focus(); };
   $(".close-new").onclick = () => { $("#new").hidden = true; $("#open-new").hidden = false; };
   let autoName = "";
@@ -862,16 +969,17 @@ function viewPrep(t) {
       <span></span><div><button class="main" type="submit">💾 설정 저장</button><div class="msg" id="s-msg"></div></div>
     </form>
     <div class="btns"><button id="export">⬇ 백업 파일 내보내기</button><button class="danger" id="del-trip">🗑 이 여행 삭제</button></div>
-    <p class="hint">백업 파일을 다른 기기의 [내 여행 목록 → 백업 불러오기]에 넣으면 그대로 옮겨져요. (영수증 사진도 함께)${t.share ? "<br>공유 중인 여행을 삭제하면 이 기기에서만 지워지고, 일행에게는 남아 있어요." : ""}</p>
+    <p class="hint">백업 파일을 다른 기기의 [내 여행 목록 → 백업 불러오기]에 넣으면 그대로 옮겨져요. (영수증 사진도 함께)${t.share ? "<br>공유 중인 여행을 여기서 삭제하면 이 기기에서만 지워지고, 일행에게는 남아 있어요." : ""}</p>
   </section>
   <section class="card">
     <h2><span class="no">6</span> <span class="t">일행과 함께 편집</span> <small>링크를 받은 일행과 일정·가계부를 실시간으로 같이 고쳐요</small></h2>
-    <div class="box">${t.share ? `<p class="msg">공유 중이에요 · <span id="share-state"></span></p>
-      <div class="btns"><button class="main" id="share-send">💬 카카오톡으로 링크 보내기</button><button class="danger" id="share-stop">공유 끊기</button></div>
-      <p class="hint">링크를 가진 사람은 누구나 이 여행을 보고 고칠 수 있어요. 일행에게만 보내 주세요. 영수증 사진은 올린 사람 기기에만 있어요.</p>`
-    : `<label class="ef"><span>공유 서버</span><input id="db-url" placeholder="https://○○-default-rtdb.○○.firebasedatabase.app" value="${esc(localStorage.getItem(DB_KEY) || "")}"></label>
-      <div class="btns"><button class="main" id="share-start">👥 함께 편집 시작하기</button></div><div class="msg" id="share-msg"></div>
-      <p class="hint">공유 서버(Firebase 실시간 데이터베이스) 주소는 처음 한 번만 넣으면 이 기기에 기억돼요.</p>`}</div>
+    <div class="box">${!auth ? `<p>카카오로 로그인하면 일행을 초대해서 같이 고칠 수 있어요.</p>
+      <div class="btns"><button class="main kakao" id="share-login">💬 카카오로 로그인</button></div>`
+    : t.share ? `<p class="msg">공유 중이에요 · <span id="share-state"></span></p><div class="payers" id="members"></div>
+      <div class="btns"><button class="main" id="share-send">💬 카카오톡으로 초대 링크 보내기</button><button class="danger" id="share-stop">공유에서 나가기</button><button class="danger" id="share-del" hidden>🗑 서버에서 공유 여행 지우기</button></div>
+      <p class="hint">초대 링크를 받은 사람이 카카오로 로그인하면 참여자가 돼요. 참여자는 모두 보고·고치고·초대할 수 있어요. 서버에서 지우는 것은 👑만 할 수 있어요. 영수증 사진은 올린 사람 기기에만 있어요.</p>`
+    : `<label class="ef"><span>내 이름</span><input id="share-name" value="${esc(myName())}" placeholder="일행에게 보일 이름 (예: 은비)"></label>
+      <div class="btns"><button class="main" id="share-start">👥 함께 편집 시작하기</button></div><div class="msg" id="share-msg"></div>`}</div>
   </section>
   <div class="foot">${ART.camera}${stampHTML(t)}</div>`;
 
@@ -931,8 +1039,12 @@ function viewPrep(t) {
     a.href = URL.createObjectURL(new Blob([JSON.stringify(out)], { type: "application/json" }));
     a.download = `여행노트_${t.name.replace(/[^\w가-힣 -]/g, "")}_${t.start}.json`; a.click();
   };
-  if ($("#share-start")) $("#share-start").onclick = () => shareStart(t, $("#db-url").value, $("#share-msg"));
-  if ($("#share-send")) { $("#share-send").onclick = () => shareLink(t); $("#share-stop").onclick = () => shareStop(t); setSync(document.getElementById("sync").textContent.replace("👥 ", "") || "연결 중…"); }
+  if ($("#share-login")) $("#share-login").onclick = () => login();
+  if ($("#share-start")) $("#share-start").onclick = () => shareStart(t, $("#share-name"), $("#share-msg"));
+  if ($("#share-send")) {
+    $("#share-send").onclick = () => shareLink(t); $("#share-stop").onclick = () => shareLeave(t); $("#share-del").onclick = () => shareDelete(t);
+    setSync(document.getElementById("sync").textContent.replace("👥 ", "") || "연결 중…"); membersUI(t);
+  }
   $("#del-trip").onclick = async () => {
     if (t.share && sync.t === t) syncStop();
     if (!confirm(`'${t.name}' 여행을 삭제할까요? 체크리스트·일정·가계부·영수증이 모두 지워지고 되돌릴 수 없어요.`)) return;
