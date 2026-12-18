@@ -804,9 +804,12 @@ addEventListener("hashchange", route);
 /* =====================================================================
    🏠 내 여행 목록
    ===================================================================== */
+const tripCards = () => trips.length ? [...trips].sort((a, b) => a.start.localeCompare(b.start)).map(t => `
+      <a class="trip" href="#/trip/${t.id}"><b>${esc(t.name)}</b><span class="dd">${ddayOf(t)}</span>
+        <small>📍 ${esc(placeName(t))} · ${esc(md(t.start))} - ${esc(md(t.end))} (${nightsOf(t)}박 ${nightsOf(t) + 1}일)</small></a>`).join("")
+  : `<div class="box empty">아직 여행이 없어요. 아래에서 새 여행을 만들어 보세요.</div>`;
 function viewHome() {
   document.title = "나의 여행 노트";
-  const list = [...trips].sort((a, b) => a.start.localeCompare(b.start));
   app.innerHTML = `
   <div class="top">
     <h1><span class="brush">✈️ 나의 여행 노트</span></h1>
@@ -817,10 +820,7 @@ function viewHome() {
   <section class="card" style="margin-top:20px">
     <h2><span class="no">1</span> <span class="t">내 여행</span> <small>여행을 누르면 준비 페이지가 열려요</small></h2>
     ${ART.suitcase}
-    <div class="trips">${list.length ? list.map(t => `
-      <a class="trip" href="#/trip/${t.id}"><b>${esc(t.name)}</b><span class="dd">${ddayOf(t)}</span>
-        <small>📍 ${esc(placeName(t))} · ${esc(md(t.start))} - ${esc(md(t.end))} (${nightsOf(t)}박 ${nightsOf(t) + 1}일)</small></a>`).join("")
-      : `<div class="box empty">아직 여행이 없어요. 아래에서 새 여행을 만들어 보세요.</div>`}</div>
+    <div class="trips">${tripCards()}</div>
   </section>
   <section class="card">
     <h2><span class="no">2</span> <span class="t">새 여행 만들기</span></h2>
@@ -854,7 +854,8 @@ function viewHome() {
   $("#rename").onclick = () => {                  // 일행에게 보일 내 이름
     const n = (prompt("일행에게 보일 내 이름을 적어 주세요", myName()) || "").trim().slice(0, 20); if (!n) return;
     localStorage.setItem(NAME_KEY, n); db(`users/${auth.uid}/name`, "PUT", n).catch(() => {});
-    trips.forEach(t => db(`trips/${t.id}/members/${auth.uid}/name`, "PUT", n).catch(() => {})); viewHome();
+    trips.forEach(t => db(`trips/${t.id}/members/${auth.uid}/name`, "PUT", n).catch(() => {}));
+    $(".top .btns .msg").textContent = "👤 " + n;
   };
   if (!myName() && !viewHome.asked) { viewHome.asked = true; setTimeout(() => $("#rename") && $("#rename").click(), 300); }
   if (!viewHome.busy && !viewHome.fresh) {                            // 계정의 여행 목록 받아 오기 (+ 예전에 이 기기에만 있던 여행 옮기기)
@@ -863,7 +864,8 @@ function viewHome() {
       const moved = await moveOldTrips();
       const changed = await syncTripList().catch(() => { const m = $("#home-msg"); if (m) m.textContent = "⚠️ 인터넷에 연결되면 계정의 여행을 불러와요."; return false; });
       viewHome.busy = false; viewHome.fresh = true; setTimeout(() => { viewHome.fresh = false; }, 3000);
-      if ((moved || changed) && rerender === viewHome) viewHome();
+      if ((moved || changed) && rerender === viewHome) { const box = $(".trips"); if (box) box.innerHTML = tripCards(); }   // 목록만 새로 (만들던 새 여행 칸은 그대로)
+      const m = $("#home-msg"); if (m && rerender === viewHome) m.textContent = viewHome.note || "";
       setTimeout(() => { viewHome.note = ""; }, 10000);
       if (moved) viewHome.note = `✅ 이 기기에만 있던 여행 ${moved}개를 카카오 계정으로 옮겼어요.`;
     })();
@@ -1145,7 +1147,7 @@ function viewPlan(t, q) {
   <section class="card" style="margin-top:30px"><h2><span class="no">1</span> <span class="t">날짜 선택</span></h2>${ART.suitcase}<div class="tabs" id="tabs"></div></section>
   <section class="card"><h2><span class="no">2</span> <span class="t">동선 지도</span></h2>${ART.bus}
     <div id="map"></div>
-    <div class="controls"><button class="dark" id="edit">✏️ 일정 편집</button></div>
+    <div class="controls"><button class="dark" id="edit">✏️ 일정 편집</button><button class="main" id="recommend">✨ 추천 일정</button></div>
     <div class="legend">${Object.values(MODES).map(m => `<span><i style="background:${m.color}"></i>${m.name}</span>`).join("")}</div>
   </section>
   <section class="card sheet"><h2><span class="no">3</span> <span class="t">일정</span> <small>일정을 누르면 근처 맛집과 [가계부 작성]이 보여요</small></h2>${ART.camera}
@@ -1195,6 +1197,7 @@ function viewPlan(t, q) {
   }
   $("#tabs").onclick = e => { const b = e.target.closest("[data-v]"); if (!b) return; st.view = +b.dataset.v; tabs(); draw();
     if (st.view >= 0) prefetchFood(t.days[st.view].stops.filter(okStop)); };
+  $("#recommend").onclick = e => recommendTrip(t, e.currentTarget);
   $("#edit").onclick = () => { st.editing = true; $("#bar").hidden = false; draw(); };
   $("#done").onclick = () => { st.editing = false; $("#bar").hidden = true; draw(); };
 
@@ -1297,7 +1300,7 @@ function viewPlan(t, q) {
     if (act === "down" && si < d.stops.length - 1) d.stops.splice(si + 1, 0, d.stops.splice(si, 1)[0]);
     save(); draw();
   }
-  rerender = () => { tabs(); draw(); };
+  rerender = viewPlan.redraw = () => { tabs(); draw(); };
   tabs(); draw();
   if (st.view >= 0) prefetchFood(t.days[st.view].stops.filter(okStop));
 }
@@ -1328,20 +1331,93 @@ async function prefetchFood(stops) {
   const run = ++prefetchRun;
   for (const s of stops) { if (run !== prefetchRun) return; if (foodSaved(foodKey(s))) continue; try { await getFood(s); } catch (e) {} }
 }
-async function fetchFood(s) {
-  const q = `[out:json][timeout:10];nwr(around:600,${s.lat},${s.lng})["amenity"~"^(restaurant|cafe|fast_food|bar|pub|ice_cream)$"]["name"];out center qt 60;`;
+async function overpass(q, ms = 15000) {         // 오픈스트리트맵 서버 여러 곳에 동시에 묻고 가장 빠른 답을 씀
   const ctrls = FOOD_SERVERS.map(() => new AbortController());
   const ask = (url, i) => fetch(url, { method: "POST", signal: ctrls[i].signal, headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: "data=" + encodeURIComponent(q) })
     .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(j => { if (!Array.isArray(j.elements)) throw new Error("bad"); return [j, i]; });
-  const timer = setTimeout(() => ctrls.forEach(c => c.abort()), 15000);
+  const timer = setTimeout(() => ctrls.forEach(c => c.abort()), ms);
   let j, win;
   try { [j, win] = await Promise.any(FOOD_SERVERS.map(ask)); } finally { clearTimeout(timer); }
   ctrls.forEach((c, i) => i !== win && c.abort());
-  return j.elements.map(e => {
+  return j.elements;
+}
+async function fetchFood(s) {
+  const q = `[out:json][timeout:10];nwr(around:600,${s.lat},${s.lng})["amenity"~"^(restaurant|cafe|fast_food|bar|pub|ice_cream)$"]["name"];out center qt 60;`;
+  return (await overpass(q)).map(e => {
     const tg = e.tags || {}, lat = e.lat ?? e.center?.lat, lng = e.lon ?? e.center?.lon;
     const cuisine = (tg.cuisine || "").split(";").map(c => CUISINE[c.trim()] || c.trim().replace(/_/g, " ")).filter(Boolean).slice(0, 2).join(", ");
     return { name: tg["name:ko"] || tg.name, kind: AMEN[tg.amenity] || "🍽️", cuisine, lat, lng };
   }).filter(f => f.lat != null).map(f => ({ ...f, d: Math.round(km(s, f) * 1000) })).sort((a, b) => a.d - b.d).slice(0, 10);
+}
+
+/* ---------- ✨ 추천 일정 (무료 오픈스트리트맵 자료로 자동 구성) ----------
+   1) 도시 중심 반경 안의 관광지·박물관·전망대·유적·이름난 공원을 가져옴
+   2) 유명한 정도를 점수로 매김: 여러 나라 말 이름이 많을수록·한국어 이름·위키백과가 있을수록 높음
+   3) 가까운 곳끼리 하루에 묶고(첫날·마지막 날은 2곳, 나머지 4곳), 가까운 순서로 동선을 만듦 */
+const SIGHT_KIND = { attraction: "📍 명소", museum: "🏛️ 박물관", gallery: "🖼️ 미술관", viewpoint: "🌄 전망", zoo: "🦁 동물원", aquarium: "🐠 아쿠아리움",
+  theme_park: "🎢 테마파크", castle: "🏯 성", palace: "🏰 궁전", monument: "🗽 기념물", park: "🌳 공원", place_of_worship: "⛩️ 사원·성당", market: "🛍️ 시장" };
+async function findSights(c, radius) {
+  const A = `around:${radius},${c.lat},${c.lng}`;
+  const q = `[out:json][timeout:25];(
+    nwr(${A})["tourism"~"^(attraction|museum|gallery|viewpoint|zoo|aquarium|theme_park)$"]["name"];
+    nwr(${A})["historic"~"^(castle|palace|monument)$"]["name"]["wikidata"];
+    nwr(${A})["leisure"="park"]["name"]["wikipedia"];
+    nwr(${A})["amenity"="place_of_worship"]["name"]["wikipedia"];
+    nwr(${A})["amenity"="marketplace"]["name"]["wikidata"];
+  );out center tags 400;`;
+  const seen = new Set();
+  return (await overpass(q, 30000)).map(e => {
+    const tg = e.tags || {}, lat = e.lat ?? e.center?.lat, lng = e.lon ?? e.center?.lon;
+    const langs = Object.keys(tg).filter(k => /^name:[a-z]{2,3}$/.test(k)).length;
+    const score = langs + (tg["name:ko"] ? 6 : 0) + (tg.wikipedia ? 4 : 0) + (tg.wikidata ? 2 : 0) + (tg.tourism === "attraction" ? 2 : 0) + (tg.heritage ? 3 : 0);
+    const kind = SIGHT_KIND[tg.tourism] || SIGHT_KIND[tg.historic] || SIGHT_KIND[tg.leisure] || SIGHT_KIND[tg.amenity === "marketplace" ? "market" : tg.amenity] || "📍 명소";
+    return { name: tg["name:ko"] || tg["name:en"] || tg.name, local: tg.name, lat, lng, score, kind };
+  }).filter(x => x.lat != null && x.name).sort((a, b) => b.score - a.score)
+    .filter((x, i, all) => !seen.has(x.name) && !seen.has(x.local) && !all.slice(0, i).some(y => km(x, y) < 0.08)   // 같은 곳(이름·위치 겹침)은 한 번만
+      && (seen.add(x.name), seen.add(x.local), true));
+}
+function planDays(sights, sizes) {               // 가까운 곳끼리 하루로 묶고, 하루 안에서는 가까운 순서대로
+  const pool = sights.slice(0, sizes.reduce((a, b) => a + b, 0) + 6), out = [];
+  for (const n of sizes) {
+    if (!pool.length || !n) { out.push([]); continue; }
+    const seed = pool.shift(), day = [seed];                               // 아직 안 넣은 곳 중 가장 유명한 곳을 그날의 중심으로
+    const near = pool.filter(x => km(seed, x) < 8).sort((a, b) => km(seed, a) / (1 + a.score / 8) - km(seed, b) / (1 + b.score / 8)).slice(0, n - 1);   // 가깝고 유명한 곳 우선   // 너무 먼 곳은 같은 날에 넣지 않음
+    near.forEach(x => pool.splice(pool.indexOf(x), 1)); day.push(...near);
+    const route = [day.shift()];
+    while (day.length) { const last = route[route.length - 1]; day.sort((a, b) => km(last, a) - km(last, b)); route.push(day.shift()); }
+    out.push(route);
+  }
+  return out;
+}
+async function recommendTrip(t, btn) {
+  const empty = t.days.map((d, i) => d.stops.length ? -1 : i).filter(i => i >= 0);
+  if (!empty.length) return alert("모든 날에 이미 일정이 있어요. 추천을 받으려면 [일정 편집]에서 비우고 싶은 날의 장소를 지워 주세요.");
+  if (!confirm(`${placeName(t)} 주변 볼거리로 일정이 비어 있는 ${empty.length}일을 채울까요?\n(이미 일정이 있는 날은 그대로 두고, 넣은 뒤 [일정 편집]에서 고칠 수 있어요)`)) return;
+  const label = btn.textContent; btn.disabled = true; btn.textContent = "🔎 볼거리 찾는 중…";
+  try {
+    if (!t.center) { const r = await geocode(placeQuery(t)); if (!r[0]) throw new Error("여행지 위치를 찾지 못했어요"); t.center = { lat: +r[0].lat, lng: +r[0].lon }; }
+    const have = new Set(t.days.flatMap(d => d.stops.map(s => s.name)));
+    let sights = (await findSights(t.center, 6000)).filter(x => !have.has(x.name));
+    if (sights.length < empty.length * 2) sights = (await findSights(t.center, 20000)).filter(x => !have.has(x.name));   // 작은 도시는 넓혀서 다시
+    if (!sights.length) throw new Error("주변에서 추천할 볼거리를 찾지 못했어요");
+    const last = t.days.length - 1;
+    const sizes = empty.map(i => t.days.length > 2 && (i === 0 || i === last) ? 2 : 4);   // 도착·출발하는 날은 가볍게
+    const TIMES = { 2: (i) => i === 0 ? ["15:00", "17:00"] : ["10:00", "12:00"], 4: () => ["10:00", "12:30", "15:00", "17:30"] };
+    let added = 0;
+    planDays(sights, sizes).forEach((route, k) => {
+      const di = empty[k], times = TIMES[sizes[k]](di);
+      route.forEach((x, j) => {
+        const prev = route[j - 1];
+        t.days[di].stops.push({ time: times[j] || ":", name: x.name, lat: +x.lat, lng: +x.lng,
+          mode: prev ? (km(prev, x) < 1.5 ? "walk" : "bus") : "", note: `✨ 추천 · ${x.kind}${x.local && x.local !== x.name ? " · " + x.local : ""}` });
+        added++;
+      });
+    });
+    save(); viewPlan.redraw && viewPlan.redraw();
+    alert(`추천 장소 ${added}곳을 넣었어요. 이동수단·시간은 대략으로 넣었으니 [일정 편집]에서 맞게 고쳐 주세요.`);
+  } catch (e) {
+    alert("추천 일정을 만들지 못했어요. " + (e.message === "All promises were rejected" || e.name === "AggregateError" ? "지도 서버가 바빠요. 잠시 뒤 다시 눌러 주세요." : e.message));
+  } finally { btn.disabled = false; btn.textContent = label; }
 }
 
 /* =====================================================================
