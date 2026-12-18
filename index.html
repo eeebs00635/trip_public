@@ -64,6 +64,7 @@
   .no { display:inline-grid; place-items:center; flex:none; width:28px; height:28px; border:2px solid var(--pen); border-radius:50%; color:var(--pen);
         font-family:"Do Hyeon",sans-serif; font-size:1rem; line-height:1; }
   .doodle { position:absolute; right:4px; top:-18px; pointer-events:none; }
+  .card:has(> #tabs) > .doodle { top:-36px; }   /* 날짜 선택: 캐리어 바퀴가 Day 버튼에 닿지 않게 위로 */
   .box { background:#ffffffe6; border:1.8px dashed #b8c1ee; border-radius:12px; padding:12px; }
   .hint { color:var(--sub); font-size:.95rem; }
   .empty { color:var(--sub); padding:8px 0; }
@@ -431,6 +432,16 @@ function rangeCalendar(box, startEl, endEl) {
 /* ---------- 새 여행 ---------- */
 const DEFAULT_CHECKLIST = ["여권 유효기간 확인", "항공권 예매", "숙소 예약", "여행자 보험 가입", "eSIM / 유심 준비", "환전 / 해외 결제 카드", "상비약 챙기기", "충전기 · 멀티 어댑터"];
 const DEFAULT_RATES = { KRW: 1, EUR: 1500, USD: 1400, JPY: 9.5, VND: 0.055 };
+// 나라별 화폐 : [화폐 단위, 1단위가 대략 몇 원인지(예시 값 — 가계부 ⚙에서 실제 환율로 고쳐 쓰기)]
+const COUNTRY_CUR = { 일본: ["JPY", 9.5], 베트남: ["VND", 0.055], 태국: ["THB", 40], 대만: ["TWD", 44], 필리핀: ["PHP", 24], 중국: ["CNY", 195], 홍콩: ["HKD", 180],
+  싱가포르: ["SGD", 1050], 괌: ["USD", 1400], 사이판: ["USD", 1400], 미국: ["USD", 1400], 영국: ["GBP", 1850], 대한민국: ["KRW", 1],
+  스페인: ["EUR", 1500], 프랑스: ["EUR", 1500], 이탈리아: ["EUR", 1500], 그리스: ["EUR", 1500], 네덜란드: ["EUR", 1500], 독일: ["EUR", 1500], 벨기에: ["EUR", 1500],
+  아일랜드: ["EUR", 1500], 오스트리아: ["EUR", 1500], 핀란드: ["EUR", 1500], 포르투갈: ["EUR", 1500], 크로아티아: ["EUR", 1500],
+  노르웨이: ["NOK", 130], 뉴질랜드: ["NZD", 820], 덴마크: ["DKK", 200], 라오스: ["LAK", 0.064], 러시아: ["RUB", 17], 마카오: ["MOP", 175], 말레이시아: ["MYR", 310],
+  멕시코: ["MXN", 75], 모로코: ["MAD", 140], 몰디브: ["USD", 1400], 몽골: ["MNT", 0.4], 미얀마: ["MMK", 0.66], 브라질: ["BRL", 250], 스웨덴: ["SEK", 135],
+  스위스: ["CHF", 1600], 스리랑카: ["LKR", 4.6], 아랍에미리트: ["AED", 380], 아르헨티나: ["ARS", 1.3], 아이슬란드: ["ISK", 10], 우즈베키스탄: ["UZS", 0.11],
+  이집트: ["EGP", 28], 인도: ["INR", 16.5], 인도네시아: ["IDR", 0.085], 체코: ["CZK", 60], 칠레: ["CLP", 1.45], 캄보디아: ["USD", 1400], 캐나다: ["CAD", 1000],
+  튀르키예: ["TRY", 38], 페루: ["PEN", 380], 폴란드: ["PLN", 350], 헝가리: ["HUF", 3.8], 호주: ["AUD", 900] };
 function newTrip({ name, dest, city, start, end, withChecklist }) {
   const t = { id: uid(), name, dest, city, start, end, created: Date.now(), center: null,
     checklist: withChecklist ? DEFAULT_CHECKLIST.map(text => ({ text, done: false })) : [],
@@ -1424,6 +1435,8 @@ const won = n => (n < -0.5 ? "-" : "") + Math.round(Math.abs(n)).toLocaleString(
 function viewBudget(t, q) {
   const B = t.budget;
   for (const [c, r] of Object.entries(DEFAULT_RATES)) if (!(c in B.rates)) B.rates[c] = r;
+  const [localCur, localRate] = COUNTRY_CUR[t.dest] || ["KRW", 1];   // 여행지 나라의 화폐를 기본으로
+  if (!(localCur in B.rates)) { B.rates[localCur] = localRate; save(); }
   const toBase = it => (+it.amount || 0) * (+B.rates[it.cur] || 0);
   const money = (n, cur) => cur === "KRW" ? won(n) : `${(+n).toLocaleString("ko-KR", { maximumFractionDigits: 2 })} ${cur}`;
   const dayOrder = l => { const i = t.days.findIndex(d => d.label === l); return i < 0 ? 999 : i; };
@@ -1572,6 +1585,7 @@ function viewBudget(t, q) {
   };
   rerender = () => { payersUI(); render(); };
   payersUI(); render();
+  $("#cur").value = localCur;
   if (q.has("day")) $("#day").value = q.get("day");
   if (q.has("place")) $("#place").value = q.get("place");
   if (q.has("add")) setTimeout(() => openAdd(true), 200);
