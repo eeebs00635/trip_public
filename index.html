@@ -1310,7 +1310,8 @@ const AMEN = { restaurant: "🍽️ 식당", cafe: "☕ 카페", fast_food: "�
 const CUISINE = { spanish: "스페인", tapas: "타파스", portuguese: "포르투갈", italian: "이탈리안", pizza: "피자", burger: "버거", seafood: "해산물", japanese: "일식",
   sushi: "스시", ramen: "라멘", chinese: "중식", korean: "한식", vietnamese: "베트남", thai: "태국", coffee_shop: "커피", ice_cream: "아이스크림", regional: "현지식",
   international: "다국적", steak_house: "스테이크", vegetarian: "채식", sandwich: "샌드위치", bakery: "베이커리", cake: "케이크", chicken: "치킨", french: "프랑스", indian: "인도", mexican: "멕시칸" };
-const FOOD_SERVERS = ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter", "https://overpass.private.coffee/api/interpreter"];
+// 오픈스트리트맵 검색 서버 (2026-12 확인: kumi·private.coffee는 고장, 독일 서버는 자주 붐빔 → 러시아 mail.ru 서버를 같이 씀)
+const FOOD_SERVERS = ["https://maps.mail.ru/osm/tools/overpass/api/interpreter", "https://overpass-api.de/api/interpreter"];
 const foodCache = {}, foodInflight = {};
 const foodKey = s => (+s.lat).toFixed(5) + "," + (+s.lng).toFixed(5);
 function foodSaved(key) {
@@ -1356,24 +1357,32 @@ async function fetchFood(s) {
    3) 가까운 곳끼리 하루에 묶고(첫날·마지막 날은 2곳, 나머지 4곳), 가까운 순서로 동선을 만듦 */
 const SIGHT_KIND = { attraction: "📍 명소", museum: "🏛️ 박물관", gallery: "🖼️ 미술관", viewpoint: "🌄 전망", zoo: "🦁 동물원", aquarium: "🐠 아쿠아리움",
   theme_park: "🎢 테마파크", castle: "🏯 성", palace: "🏰 궁전", monument: "🗽 기념물", park: "🌳 공원", place_of_worship: "⛩️ 사원·성당", market: "🛍️ 시장" };
-async function findSights(c, radius) {
-  const A = `around:${radius},${c.lat},${c.lng}`;
-  const q = `[out:json][timeout:25];(
-    nwr(${A})["tourism"~"^(attraction|museum|gallery|viewpoint|zoo|aquarium|theme_park)$"]["name"];
-    nwr(${A})["historic"~"^(castle|palace|monument)$"]["name"]["wikidata"];
-    nwr(${A})["leisure"="park"]["name"]["wikipedia"];
-    nwr(${A})["amenity"="place_of_worship"]["name"]["wikipedia"];
-    nwr(${A})["amenity"="marketplace"]["name"]["wikidata"];
-  );out center tags 400;`;
+async function findSights(c, radius) {             // 위키 자료가 있는(=이름난) 곳만 가져와서 빠르고 가볍게
+  const dLat = radius / 111000, dLng = radius / (111000 * Math.cos(c.lat * Math.PI / 180));
+  const B = [c.lat - dLat, c.lng - dLng, c.lat + dLat, c.lng + dLng].map(v => v.toFixed(4)).join(",");
+  const q = `[out:json][timeout:45][bbox:${B}];(
+    nwr["tourism"~"^(attraction|museum|gallery|viewpoint|zoo|aquarium|theme_park)$"]["wikidata"]["name"];
+    nwr["historic"~"^(castle|palace|monument)$"]["wikidata"]["name"];
+    nwr["leisure"="park"]["wikipedia"]["name"];
+    nwr["amenity"="place_of_worship"]["wikipedia"]["name"];
+    nwr["amenity"="marketplace"]["wikidata"]["name"];
+  );out center tags;`;
+  const ck = `sights:${c.lat.toFixed(2)},${c.lng.toFixed(2)},${radius}`;   // 같은 도시는 30일 동안 다시 묻지 않음 (서버가 느려서)
+  let els; try { const v = JSON.parse(localStorage.getItem(ck)); if (v && Date.now() - v.t < 30 * 864e5) els = v.els; } catch (e) {}
+  if (!els) {
+    els = (await overpass(q, 60000)).map(e => ({ lat: e.lat ?? e.center?.lat, lon: e.lon ?? e.center?.lon,
+      tags: Object.fromEntries(Object.entries(e.tags || {}).filter(([k]) => /^(name(:[a-z]{2,3})?|wikipedia|wikidata|tourism|historic|leisure|amenity|heritage)$/.test(k))) }));
+    try { localStorage.setItem(ck, JSON.stringify({ t: Date.now(), els })); } catch (e) {}
+  }
   const seen = new Set();
-  return (await overpass(q, 30000)).map(e => {
-    const tg = e.tags || {}, lat = e.lat ?? e.center?.lat, lng = e.lon ?? e.center?.lon;
+  return els.map(e => {
+    const tg = e.tags || {}, lat = e.lat, lng = e.lon;
     const langs = Object.keys(tg).filter(k => /^name:[a-z]{2,3}$/.test(k)).length;
     const score = langs + (tg["name:ko"] ? 6 : 0) + (tg.wikipedia ? 4 : 0) + (tg.wikidata ? 2 : 0) + (tg.tourism === "attraction" ? 2 : 0) + (tg.heritage ? 3 : 0);
     const kind = SIGHT_KIND[tg.tourism] || SIGHT_KIND[tg.historic] || SIGHT_KIND[tg.leisure] || SIGHT_KIND[tg.amenity === "marketplace" ? "market" : tg.amenity] || "📍 명소";
     return { name: tg["name:ko"] || tg["name:en"] || tg.name, local: tg.name, lat, lng, score, kind };
   }).filter(x => x.lat != null && x.name).sort((a, b) => b.score - a.score)
-    .filter((x, i, all) => !seen.has(x.name) && !seen.has(x.local) && !all.slice(0, i).some(y => km(x, y) < 0.08)   // 같은 곳(이름·위치 겹침)은 한 번만
+    .filter((x, i, all) => !seen.has(x.name) && !seen.has(x.local) && !all.slice(0, i).some(y => km(x, y) < 0.25)   // 같은 곳(이름·위치 겹침)은 한 번만
       && (seen.add(x.name), seen.add(x.local), true));
 }
 function planDays(sights, sizes) {               // 가까운 곳끼리 하루로 묶고, 하루 안에서는 가까운 순서대로
@@ -1381,7 +1390,7 @@ function planDays(sights, sizes) {               // 가까운 곳끼리 하루�
   for (const n of sizes) {
     if (!pool.length || !n) { out.push([]); continue; }
     const seed = pool.shift(), day = [seed];                               // 아직 안 넣은 곳 중 가장 유명한 곳을 그날의 중심으로
-    const near = pool.filter(x => km(seed, x) < 8).sort((a, b) => km(seed, a) / (1 + a.score / 8) - km(seed, b) / (1 + b.score / 8)).slice(0, n - 1);   // 가깝고 유명한 곳 우선   // 너무 먼 곳은 같은 날에 넣지 않음
+    const near = pool.filter(x => km(seed, x) < 8).sort((a, b) => km(seed, a) / (1 + a.score / 4) - km(seed, b) / (1 + b.score / 4)).slice(0, n - 1);   // 8km 안에서 가깝고 유명한 곳 우선
     near.forEach(x => pool.splice(pool.indexOf(x), 1)); day.push(...near);
     const route = [day.shift()];
     while (day.length) { const last = route[route.length - 1]; day.sort((a, b) => km(last, a) - km(last, b)); route.push(day.shift()); }
@@ -1393,7 +1402,7 @@ async function recommendTrip(t, btn) {
   const empty = t.days.map((d, i) => d.stops.length ? -1 : i).filter(i => i >= 0);
   if (!empty.length) return alert("모든 날에 이미 일정이 있어요. 추천을 받으려면 [일정 편집]에서 비우고 싶은 날의 장소를 지워 주세요.");
   if (!confirm(`${placeName(t)} 주변 볼거리로 일정이 비어 있는 ${empty.length}일을 채울까요?\n(이미 일정이 있는 날은 그대로 두고, 넣은 뒤 [일정 편집]에서 고칠 수 있어요)`)) return;
-  const label = btn.textContent; btn.disabled = true; btn.textContent = "🔎 볼거리 찾는 중…";
+  const label = btn.textContent; btn.disabled = true; btn.textContent = "🔎 볼거리 찾는 중… (최대 1분)";
   try {
     if (!t.center) { const r = await geocode(placeQuery(t)); if (!r[0]) throw new Error("여행지 위치를 찾지 못했어요"); t.center = { lat: +r[0].lat, lng: +r[0].lon }; }
     const have = new Set(t.days.flatMap(d => d.stops.map(s => s.name)));
