@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="여행 노트">
+<meta name="apple-mobile-web-app-title" content="나의 여행 노트">
 <meta name="theme-color" content="#fbfbf8">
 <title>나의 여행 노트</title>
 <link rel="manifest" href="manifest.json">
@@ -767,7 +767,7 @@ async function viewJoin(code) {
   app.innerHTML = `<div class="top"><h1><span class="brush">👥 함께 편집 초대</span></h1></div><section class="card" style="margin-top:24px"><div class="box" id="join"></div></section>`;
   const box = $("#join"), home = `<a class="link" href="#/">🏠 내 여행 목록 click →</a>`;
   if (!/^[a-z0-9]{18,}$/.test(code)) { box.innerHTML = `링크가 잘못됐어요. 보낸 사람에게 다시 받아 주세요.<div class="btns">${home}</div>`; return; }
-  box.innerHTML = `<p>일행이 여행 노트에 초대했어요. 참여하면 내 여행 목록에 들어오고, 일행과 실시간으로 같이 고칠 수 있어요.</p>
+  box.innerHTML = `<p>일행이 나의 여행 노트에 초대했어요. 참여하면 내 여행 목록에 들어오고, 일행과 실시간으로 같이 고칠 수 있어요.</p>
     <label class="ef"><span>내 이름</span><input id="join-name" value="${esc(myName())}" placeholder="일행에게 보일 이름 (예: 은비)"></label>
     <div class="btns"><button class="main" id="join-ok">👥 참여하기</button>${home}</div><div class="msg" id="join-msg"></div>`;
   $("#join-ok").onclick = async () => {
@@ -805,7 +805,7 @@ function route() {
   }
   if (p[0] !== "trip" || !t) { location.hash = "#/"; return; }
   syncStart(t);
-  document.title = t.name + " · 여행 노트";
+  document.title = t.name + " · 나의 여행 노트";
   if (p[2] === "plan") return viewPlan(t, q);
   if (p[2] === "budget") return viewBudget(t, q);
   return viewPrep(t);
