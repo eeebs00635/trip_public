@@ -73,7 +73,7 @@
   .no { display:inline-grid; place-items:center; flex:none; width:28px; height:28px; border:2px solid var(--pen); border-radius:50%; color:var(--pen);
         font-family:"Do Hyeon",sans-serif; font-size:1rem; line-height:1; }
   .doodle { position:absolute; right:4px; top:-18px; pointer-events:none; }
-  .card:has(> #tabs) > .doodle { top:-36px; }   /* 날짜 선택: 캐리어 바퀴가 Day 버튼에 닿지 않게 위로 */
+  .card:has(> #tabs) > .doodle, .card:has(> .trips) > .doodle { top:-40px; }   /* 날짜 선택: 캐리어 바퀴가 Day 버튼에 닿지 않게 위로 */
   .box { background:#ffffffe6; border:1.8px dashed #b8c1ee; border-radius:12px; padding:12px; }
   .hint { color:var(--sub); font-size:.95rem; }
   .empty { color:var(--sub); padding:8px 0; }
