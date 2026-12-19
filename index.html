@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="나의 여행 노트">
@@ -120,6 +120,9 @@
   button.danger { border-color:#d98a8a; color:#b33; }
   button.small { padding:0 8px; font-size:.85rem; border-width:1.5px; }
   button:disabled { opacity:.5; }
+  html, body, main { overflow-x:clip; } .torn { overflow:hidden; }   /* 옆으로 삐져나온 그림 때문에 화면이 좌우로 움직이지 않게 */
+  input, select, textarea { font-size:max(16px, 1em) !important; }   /* 아이폰: 16px보다 작은 입력칸을 누르면 화면이 확대돼서 최소 16px */
+  input[type=date] { min-width:0; max-width:100%; -webkit-appearance:none; appearance:none; }
   input, select, textarea { width:100%; padding:7px 9px; border:1.8px solid #c9cff3; border-radius:8px; font:inherit; background:#fff; color:var(--ink); }
   .f { display:grid; grid-template-columns:84px 1fr; gap:8px 10px; align-items:center; }
   .f > label { color:var(--pen-d); font-weight:700; }
