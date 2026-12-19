@@ -34,6 +34,11 @@
   body.lined .foot { margin-left:52px; }
   body.lined #count { flex-basis:auto; margin-left:auto; font-size:1.5rem; }
   body.lined .card > h2:has(#count) { padding-right:0; }
+  /* 체크리스트 글자를 배경 가로줄 위에 맞춤: 한 줄 = 36px (배경 줄 간격과 같게) */
+  body.lined .chk { gap:10px; align-items:flex-start; }
+  body.lined .chk span { position:relative; top:5px; }
+  body.lined .chk input[type=checkbox] { margin-top:10px; }
+  body.lined .chk .x { width:30px; height:30px; min-height:0; padding:0; margin:3px 0; line-height:1; font-size:.85rem; }
   a { color:var(--pen); }
 
   /* 제목: 붓 칠 형광펜 */
@@ -828,7 +833,7 @@ function route() {
   const [path, qs] = (location.hash.slice(1) || "/").split("?");
   const q = new URLSearchParams(qs || ""), p = path.split("/").filter(Boolean);
   scrollTo(0, 0);
-  rerender = null; document.body.classList.remove("lined");
+  rerender = null; document.body.classList.remove("lined"); document.body.style.backgroundPositionY = "";
   if (p[0] === "auth") { syncStop(); return viewAuth(q); }
   if (!auth) { syncStop(); return viewLogin(); }           // 로그인해야 쓸 수 있어요
   if (p[0] === "join") { syncStop(); return viewJoin(p[1]); }
@@ -1010,6 +1015,12 @@ function timeMask(el) {
   const pos = d.length <= 2 ? d.length : d.length + 1; el.setSelectionRange(pos, pos);
   el.classList.toggle("bad", d.length === 4 && (+d.slice(0, 2) > 23 || +d.slice(2) > 59));
 }
+// 배경 가로줄(36px 간격)을 체크리스트 첫 줄 위치에 맞춰 옮김
+function alignLines() {
+  const r = document.body.classList.contains("lined") && $(".chk, #chk");
+  document.body.style.backgroundPositionY = r ? `${Math.round(r.getBoundingClientRect().top + scrollY) % 36}px` : "";
+}
+addEventListener("resize", alignLines); document.fonts && document.fonts.ready.then(alignLines);
 function viewPrep(t) {
   rerender = () => viewPrep(t);
   document.body.classList.add("lined");
@@ -1068,6 +1079,7 @@ function viewPrep(t) {
   $("#chk").onchange = e => { const i = e.target.dataset.c; if (i !== undefined) { t.checklist[i].done = e.target.checked; save(); count(); } };
   $("#chk").onclick = e => { const b = e.target.closest("[data-cx]"); if (b && confirm("이 항목을 지울까요?")) { t.checklist.splice(+b.dataset.cx, 1); save(); viewPrep(t); } };
   $("#chk-add").onsubmit = e => { e.preventDefault(); const v = $("#chk-text").value.trim(); if (!v) return; t.checklist.push({ text: v, done: false }); save(); viewPrep(t); $("#chk-text").focus(); };
+  alignLines();
   app.oninput = e => { const d = e.target.dataset; if ("time" in d) timeMask(e.target); if (d.k) { const o = t[d.k][d.i]; o[d.f] = e.target.type === "checkbox" ? e.target.checked : e.target.value;
     if (d.k === "hotels" && (d.f === "name" || d.f === "address")) { o.lat = ""; o.lng = ""; }
     if (d.f === "inDate" || d.f === "outDate") { const ps = e.target.parentElement.querySelectorAll("input"); ps.forEach(x => x.classList.toggle("bad", !!(o.inDate && o.outDate && o.outDate < o.inDate))); }
