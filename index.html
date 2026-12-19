@@ -839,6 +839,7 @@ function route() {
   document.title = t.name + " · 나의 여행 노트";
   if (p[2] === "plan") return viewPlan(t, q);
   if (p[2] === "budget") return viewBudget(t, q);
+  if (p[2] === "settings") return viewSettings(t);
   return viewPrep(t);
 }
 addEventListener("hashchange", route);
@@ -1049,22 +1050,11 @@ function viewPrep(t) {
   ${listSection("hotels", 4, "숙박", hotelView)}
 
   <section class="card">
-    <h2><span class="no">5</span> <span class="t">여행 설정</span> <small>이름·여행지·날짜를 바꾸거나, 백업·삭제할 수 있어요</small></h2>
-    <form class="box f" id="set">
-      <label>여행명</label><input id="s-name" value="${esc(t.name)}" required>
-      <label>나라</label><select id="s-dest" required>${countryOptions(t.dest)}</select>
-      <label>도시</label><div><select id="s-city">${cityOptions(t.dest, t.city)}</select><input id="s-city-own" placeholder="도시 이름을 적어 주세요" hidden style="margin-top:6px"></div>
-      <label>출발일</label><input id="s-start" type="date" value="${t.start}" required>
-      <label>도착일</label><input id="s-end" type="date" value="${t.end}" required>
-      <span></span><div><button class="main" type="submit">💾 설정 저장</button><div class="msg" id="s-msg"></div></div>
-    </form>
-    <div class="btns"><button id="export">⬇ 백업 파일 내보내기</button><button class="danger" id="del-trip">🗑 이 여행 삭제</button></div>
-  </section>
-  <section class="card">
-    <h2><span class="no">6</span> <span class="t">일행 초대</span></h2>
+    <h2><span class="no">5</span> <span class="t">일행 초대</span></h2>
     <div class="box"><p class="msg">☁️ <span id="share-state"></span></p><div class="payers" id="members"></div>
       <div class="btns"><button class="main" id="share-send">💬 카카오톡으로 초대 링크 보내기</button></div></div>
   </section>
+  <div class="card btns"><a class="link" href="#/trip/${t.id}/settings">⚙️ 여행지 변경 click →</a></div>
   <div class="foot">${ART.camera}${stampHTML(t)}</div>`;
 
   const count = () => { $("#count").textContent = `${t.checklist.filter(c => c.done).length}/${t.checklist.length}`; };
@@ -1098,6 +1088,34 @@ function viewPrep(t) {
     if (b.dataset.rm) { const [k, i] = b.dataset.rm.split(":"); if (confirm("삭제할까요?")) { t[k].splice(+i, 1); save(); viewPrep(t); } return; }
     if (b.dataset.mv) { const [k, i, d] = b.dataset.mv.split(":"), a = t[k], j = +i + +d; if (j >= 0 && j < a.length) { a.splice(j, 0, a.splice(+i, 1)[0]); save(); viewPrep(t); } }
   };
+  $("#share-send").onclick = () => shareLink(t);
+  setSync(document.getElementById("sync").textContent.replace("☁️ ", "") || "연결 중…"); membersUI(t);
+}
+
+/* =====================================================================
+   ⚙️ 여행 설정 (여행명·나라·도시·날짜 바꾸기, 백업, 삭제) — 준비 페이지의 [여행지 변경]에서 열림
+   ===================================================================== */
+function viewSettings(t) {
+  const n = nightsOf(t);
+  app.innerHTML = `
+  <div class="top">
+    <h1><span class="brush">⚙️ 여행 설정</span></h1>
+    <span class="dates">${esc(t.name)} · ${esc(md(t.start))} - ${esc(md(t.end))} · ${n}박 ${n + 1}일<br>📍 ${esc(placeName(t))}</span>
+    ${topLinks(t, "settings")}
+  </div>
+  <section class="card" style="margin-top:30px">
+    <h2><span class="no">1</span> <span class="t">여행 설정</span></h2>
+    <form class="box f" id="set">
+      <label>여행명</label><input id="s-name" value="${esc(t.name)}" required>
+      <label>나라</label><select id="s-dest" required>${countryOptions(t.dest)}</select>
+      <label>도시</label><div><select id="s-city">${cityOptions(t.dest, t.city)}</select><input id="s-city-own" placeholder="도시 이름을 적어 주세요" hidden style="margin-top:6px"></div>
+      <label>출발일</label><input id="s-start" type="date" value="${t.start}" required>
+      <label>도착일</label><input id="s-end" type="date" value="${t.end}" required>
+      <span></span><div><button class="main" type="submit">💾 설정 저장</button><div class="msg" id="s-msg"></div></div>
+    </form>
+    <div class="btns"><button id="export">⬇ 백업 파일 내보내기</button><button class="danger" id="del-trip">🗑 이 여행 삭제</button></div>
+  </section>
+  <div class="foot">${ART.suitcase}${stampHTML(t)}</div>`;
   const getSetCity = linkCity($("#s-dest"), $("#s-city"), $("#s-city-own"));
   $("#set").onsubmit = e => {
     e.preventDefault();
@@ -1111,7 +1129,7 @@ function viewPrep(t) {
     Object.assign(t, { name: $("#s-name").value.trim(), dest: $("#s-dest").value, city, start, end });
     t.days = makeDays(t, t.days); save();
     if (destChanged) geocode(placeQuery(t)).then(r => { if (r[0]) { t.center = { lat: +r[0].lat, lng: +r[0].lon }; save(); } }).catch(() => {});
-    viewPrep(t);
+    location.hash = `#/trip/${t.id}`;   // 저장하면 준비 페이지로
   };
   $("#export").onclick = async () => {
     const out = { app: "travel-note", version: 1, trip: t, files: {} };
@@ -1123,8 +1141,6 @@ function viewPrep(t) {
     a.href = URL.createObjectURL(new Blob([JSON.stringify(out)], { type: "application/json" }));
     a.download = `여행노트_${t.name.replace(/[^\w가-힣 -]/g, "")}_${t.start}.json`; a.click();
   };
-  $("#share-send").onclick = () => shareLink(t);
-  setSync(document.getElementById("sync").textContent.replace("☁️ ", "") || "연결 중…"); membersUI(t);
   $("#del-trip").onclick = async () => {
     let owner = t.owner; try { owner = await db(`trips/${t.id}/owner`); } catch (e) {}
     const mine = owner === auth.uid;
