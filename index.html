@@ -34,7 +34,6 @@
   body.tp52 .card { margin-left:52px; margin-right:18px; }
   body.tp52 .foot { margin-left:52px; }
   /* 일정·가계부·설정(격자 배경): 여백은 격자 1칸(22px) */
-  body.tp52:not(.lined) .torn { padding-left:22px; padding-right:22px; }
   body.tp52:not(.lined) .card { margin-left:14px; margin-right:14px; }   /* 내 여행 목록과 같은 여백 */
   body.tp52:not(.lined) .foot { margin-left:22px; }
   body.tp52 .card.sheet, body.tp52:not(.lined) .card.sheet { margin-left:0; margin-right:0; padding-left:14px; padding-right:14px; }   /* 일정 종이: 화면 양끝까지, 민무늬 */
@@ -271,6 +270,7 @@
   .payers span { display:inline-flex; gap:4px; align-items:center; padding:0 4px 0 10px; border:2px solid var(--pen); border-radius:999px; color:var(--pen-d); font-weight:700; background:#fff; }
   .payers span button { border:0; padding:0 4px; color:#b33; background:none; }
   button.kakao { background:#fee500; border-color:#e0c800; color:#191919; }
+  body.lined .card.crew { height:36px; flex-wrap:nowrap; } body.lined .crew .kakao { height:30px; padding:0 14px; line-height:30px; }
   .crew { position:relative; display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; margin-top:12px; font-size:1.05rem; color:var(--pen-d); font-weight:700; }
   .kakao { background:#fee500; color:#191919; border:0; border-radius:12px; padding:8px 16px; font-weight:700; box-shadow:none; }
   .mem { display:inline-block; padding:0 10px; border:2px solid var(--pen); border-radius:999px; background:#fff; color:var(--pen-d); font-weight:700; margin:2px; }
@@ -1012,10 +1012,10 @@ function tripHead(t, here, script) {
     <h1>${esc(t.name)}</h1>
     <span class="dates">${esc(md(t.start))} - ${esc(md(t.end))} (${n}박 ${n + 1}일) · 📍 ${esc(placeName(t))}</span>
     <span class="script">${script}</span>
-    ${here === "prep" ? `<span class="dd"><span class="dday">${ddayOf(t)}</span>${ART.plane}</span>
-    <div class="crew"><span id="members"></span><button class="kakao" id="share-send">💬 카카오톡 초대</button></div>` : ""}
+    ${here === "prep" ? `<span class="dd"><span class="dday">${ddayOf(t)}</span>${ART.plane}</span>` : ""}
     <div class="links">${topLinks(t, here)}</div>
-  </header>`;
+  </header>
+  ${here === "prep" ? `<div class="card crew"><span id="members"></span><button class="kakao" id="share-send">💬 카카오톡 초대</button></div>` : ""}`;
 }
 const headWire = t => { $("#share-send").onclick = () => shareLink(t); membersUI(t); };
 const stampHTML = t => `<div class="stamp"><b>${esc((t.city || t.dest || "").toUpperCase())}</b><span>✈ TRAVEL ✈</span><small>${esc(t.start.replace(/-/g, "."))}</small></div>`;
