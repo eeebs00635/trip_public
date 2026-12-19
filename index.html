@@ -235,6 +235,8 @@
   .payers span { display:inline-flex; gap:4px; align-items:center; padding:0 4px 0 10px; border:2px solid var(--pen); border-radius:999px; color:var(--pen-d); font-weight:700; background:#fff; }
   .payers span button { border:0; padding:0 4px; color:#b33; background:none; }
   button.kakao { background:#fee500; border-color:#e0c800; color:#191919; }
+  .crew { position:relative; display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; margin-top:12px; font-size:1.05rem; color:var(--pen-d); font-weight:700; }
+  .kakao { background:#fee500; color:#191919; border:0; border-radius:12px; padding:8px 16px; font-weight:700; box-shadow:none; }
   .mem { display:inline-block; padding:0 10px; border:2px solid var(--pen); border-radius:999px; background:#fff; color:var(--pen-d); font-weight:700; margin:2px; }
   #sync { position:fixed; left:10px; bottom:10px; z-index:2500; padding:2px 12px; border:2px solid var(--pen); border-radius:999px; background:#fffffff2; color:var(--pen-d); font-weight:700; font-size:.9rem; box-shadow:2px 2px 0 var(--pen-l); }
   #viewer { position:fixed; inset:0; z-index:3000; background:#0009; display:grid; place-items:center; padding:14px; }
@@ -795,7 +797,7 @@ async function membersUI(t) {                     // 준비 페이지 ⑥: 참�
   try {
     const [owner, members] = await Promise.all([db(`trips/${t.share}/owner`), db(`trips/${t.share}/members`)]);
     const list = Object.entries(members || {}).sort((a, b) => (a[1].joined || 0) - (b[1].joined || 0));
-    box.innerHTML = "참여자: " + list.map(([u, m]) => `<span class="mem">${u === owner ? "👑 " : ""}${esc(m.name)}${u === auth.uid ? " (나)" : ""}</span>`).join(" ");
+    box.innerHTML = "참여자 : " + list.map(([u, m]) => esc(m.name)).join(", ");
     t.owner = owner;
   } catch (e) { box.textContent = e.message === "권한이 없어요" ? "🔒 이 여행의 참여자가 아니에요." : "참여자 목록은 인터넷에 연결되면 보여요."; }
 }
@@ -1053,6 +1055,7 @@ function viewPrep(t) {
     <span class="script">체크리스트 ${ART.scribble}${ART.tick}</span>
     <span class="dday">${ddayOf(t)}</span>
     ${ART.plane}
+    <div class="crew"><span id="members"></span><button class="kakao" id="share-send">💬 카카오톡 초대</button></div>
   </header>
   <div class="links">${topLinks(t, "prep")}</div>
 
@@ -1066,11 +1069,6 @@ function viewPrep(t) {
   ${listSection("trains", 3, "기차", ride("🚆"))}
   ${listSection("hotels", 4, "숙박", hotelView)}
 
-  <section class="card">
-    <h2><span class="no">5</span> <span class="t">일행 초대</span></h2>
-    <div class="box"><p class="msg">☁️ <span id="share-state"></span></p><div class="payers" id="members"></div>
-      <div class="btns"><button class="main" id="share-send">💬 카카오톡으로 초대 링크 보내기</button></div></div>
-  </section>
   <div class="card btns"><a class="link" href="#/trip/${t.id}/settings">⚙️ 여행지 변경 click →</a></div>
   <div class="foot">${ART.camera}${stampHTML(t)}</div>`;
 
