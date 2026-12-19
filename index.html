@@ -164,6 +164,9 @@
   .bf input:checked::after { content:""; position:absolute; left:2px; top:-9px; width:26px; height:24px; background:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 24'><path d='M3 13 L10 20 L24 2' fill='none' stroke='%236f7fd6' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'/></svg>") no-repeat; }
   .period, .hrow { display:grid; grid-template-columns:1fr auto 1fr; gap:6px; align-items:center; } .hrow { grid-template-columns:1fr auto; }
   .period input { padding:7px 4px; min-width:0; }
+  .note .period { grid-template-columns:1fr; gap:4px; } .note .period b { display:none; }   /* 숙박 기간: 시작일 · 끝일 한 줄씩 */
+  body.lined .note .ef { margin-bottom:4px; line-height:1.3; }
+  body.lined .note .ef input, body.lined .note .ef select, body.lined .note .hrow button { height:30px; padding-top:0; padding-bottom:0; line-height:28px; box-sizing:border-box; }   /* 입력 칸 높이 절반 */
   .chk input:checked + span { color:var(--sub); text-decoration:line-through 2px var(--pen-l); }
   .chk .x { flex:none; margin-top:6px; }
   input.tight::placeholder { letter-spacing:var(--hint-ls); }
@@ -186,7 +189,12 @@
   /* 🗺️ 지도 · 타임라인 */
   #tabs.one { display:flex; flex-wrap:nowrap; overflow-x:auto; justify-content:flex-start; scrollbar-width:none; padding:2px 0; } #tabs.one::-webkit-scrollbar { display:none; }
   #tabs.one button { flex:0 0 calc((100% - 24px) / 5); }   /* Day 단추: 크기 그대로 한 줄, 넘치면 옆으로 밀기 */
-  .ctl { margin:8px 0; } #stop-form { margin:8px 0; }
+  .tbar { position:relative; height:4px; margin:2px 2px 0; border-radius:4px; background:#e3e6f6; } .tbar i { position:absolute; top:0; bottom:0; border-radius:4px; background:var(--pen); }
+  .ctl { margin:8px 0 0; }
+  .pin-top { position:sticky; top:0; z-index:900; padding:4px 14px 8px; background:var(--paper); }
+  .pin-top.stuck { box-shadow:0 6px 8px -6px #0000002e; border-bottom:1.5px dashed var(--pen-l); }
+  .pin-top #map { transition:height .2s; } .pin-top.stuck #map { height:170px; min-height:0; }   /* 고정되면 지도 작게 */
+  #list li { scroll-margin-top:300px; } #stop-form { margin:8px 0; }
   #list.editing li { grid-template-columns:auto 52px 24px 1fr auto; } .pick { width:20px; height:20px; margin:0 4px 0 0; accent-color:var(--pen); }
   .drag { cursor:grab; touch-action:none; user-select:none; font-size:1.4rem; color:var(--sub); padding:0 6px; align-self:center; } li.dragging { opacity:.6; background:#eef0fb; }
   .tabs, .controls, .legend { display:flex; flex-wrap:wrap; gap:6px; justify-content:center; margin:10px 0; }
@@ -919,7 +927,7 @@ addEventListener("hashchange", route);
    ===================================================================== */
 const tripCards = () => trips.length ? [...trips].sort((a, b) => a.start.localeCompare(b.start)).map(t => `
       <a class="trip" href="#/trip/${t.id}"><b>${esc(t.name)}</b><span class="dd">${ddayOf(t)}</span>
-        <small>📍 ${esc(placeName(t))} · ${esc(md(t.start))} - ${esc(md(t.end))} (${nightsOf(t)}박 ${nightsOf(t) + 1}일)</small></a>`).join("")
+        <small>📍 ${esc(placeName(t))} · ${esc(md(t.start))} - ${esc(md(t.end))}<br>${nightsOf(t)}박 ${nightsOf(t) + 1}일</small></a>`).join("")
   : `<div class="box empty">아직 여행이 없어요. 아래에서 새 여행을 만들어 보세요.</div>`;
 function viewHome() {
   document.title = "나의 여행 노트";
@@ -1041,6 +1049,12 @@ function tripHead(t, here, script) {
   ${here === "prep" ? `<div class="card crew"><span id="members"></span><button class="kakao" id="share-send">💬 카카오톡 초대</button></div>` : ""}`;
 }
 const headWire = t => { $("#share-send").onclick = () => shareLink(t); membersUI(t); };
+// Day 단추 한 줄 아래 얇은 스크롤 막대 (아이폰은 기본 막대가 안 보여서 직접 그림) — 일정·가계부 같이 씀
+function tabBar() {
+  const T = $("#tabs"), bar = $("#tbar"); if (!T || !bar) return;
+  const r = T.clientWidth / T.scrollWidth; bar.hidden = r >= 0.999; if (bar.hidden) return;
+  const th = bar.firstElementChild; th.style.width = r * 100 + "%"; th.style.left = T.scrollLeft / T.scrollWidth * 100 + "%";
+}
 const stampHTML = t => `<div class="stamp"><b>${esc((t.city || t.dest || "").toUpperCase())}</b><span>✈ TRAVEL ✈</span><small>${esc(t.start.replace(/-/g, "."))}</small></div>`;
 
 const tm = v => v === ":" ? "" : v || "";
@@ -1200,7 +1214,7 @@ function viewPrep(t) {
       const [i, k] = b.dataset.hpick.split(":").map(Number), p = hotelResults[i][k], h = t.hotels[i];
       Object.assign(h, { address: p.display_name, lat: +p.lat, lng: +p.lon }); save();
       app.querySelector(`[data-k=hotels][data-i="${i}"][data-f=address]`).value = p.display_name;
-      app.querySelector("#hres-" + i).textContent = "✅ 주소를 넣었어요."; return;
+      app.querySelector("#hres-" + i).textContent = ""; return;
     }
     const edits = (k, i) => { const e = Object.fromEntries(Object.entries(editing).filter(([x]) => !x.startsWith(k + ":"))); if (i != null) e[k + ":" + i] = true; viewPrep.editing = e; };
     if (b.dataset.edit) { viewPrep.editing = { ...editing, [b.dataset.edit]: !editing[b.dataset.edit] }; return viewPrep(t); }
@@ -1347,10 +1361,13 @@ function viewPlan(t, q) {
   const n = nightsOf(t);
   app.innerHTML = `
   ${tripHead(t, "plan", `일자별 이동 동선 ✈️${ART.scribble}`)}
-  <section class="card" style="margin-top:30px"><h2><span class="no">1</span> <span class="t">동선 지도</span></h2>${ART.bus}
+  <section class="card" style="margin-top:30px;margin-bottom:6px"><h2><span class="no">1</span> <span class="t">동선 지도</span></h2>${ART.bus}</section>
+  <div id="pinmark"></div><div class="pin-top" id="pintop">                  <!-- 내리면 위에 고정: 지도(작게) + Day + 단추 3개 -->
     <div id="map"></div>
-    <div class="tabs one" id="tabs"></div>
+    <div class="tabs one" id="tabs"></div><div class="tbar" id="tbar"><i></i></div>
     <div class="btn3 ctl"><button class="main" id="recommend">✨ 일정 추천</button><button class="main" id="add-stop">➕ 일정 추가</button><button class="dark" id="edit">✏️ 일정 편집</button></div>
+  </div>
+  <section class="card" style="margin-bottom:0">
     <form class="box f" id="stop-form" hidden>
       <label>날짜</label><select id="sf-day">${t.days.map((d, i) => `<option value="${i}">${esc(d.label)} · ${esc(d.date)}</option>`).join("")}</select>
       <label>시간</label><input id="sf-time" type="time">
@@ -1359,7 +1376,6 @@ function viewPlan(t, q) {
       <label>메모</label><input id="sf-note" placeholder="메모 (주소·링크도 OK)">
       <span></span><div><div class="btn3"><button class="main" type="submit">💾 저장</button><button type="button" id="sf-close">✖ 닫기</button></div><div class="msg" id="sf-msg"></div></div>
     </form>
-    <div class="legend">${Object.values(MODES).map((m, i) => (i === 4 ? `<span class="br"></span>` : "") + `<span><i style="background:${m.color}"></i>${m.name}</span>`).join("")}</div>
   </section>
   <section class="card sheet"><h2><span class="no">2</span> <span class="t">일정</span></h2>${ART.camera}
     <div id="list"></div><span class="sheet-ticket">${ART.ticket}</span></section>
@@ -1370,12 +1386,22 @@ function viewPlan(t, q) {
   L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "&copy; OpenStreetMap" }).addTo(map);
   const layer = L.layerGroup().addTo(map);
   let segs = [], markers = [];
+  const pin = $("#pintop"), mark = $("#pinmark");
+  const onScroll = () => {                           // 내려가면 지도를 작게 해서 위에 고정 (고정 안 되는 표시 #pinmark 위치로 판단 → 깜빡임 없음)
+    if (!app.contains(pin)) return removeEventListener("scroll", onScroll);
+    const stuck = mark.getBoundingClientRect().top < -2;
+    if (stuck !== pin.classList.contains("stuck")) { pin.classList.toggle("stuck", stuck); setTimeout(() => map && map.invalidateSize(), 220); }
+  };
+  addEventListener("scroll", onScroll, { passive: true });
 
   function tabs() {
     $("#tabs").innerHTML = `<button class="${st.view < 0 ? "on" : ""}" data-v="-1">전체</button>` +
       t.days.map((d, i) => `<button class="${i === st.view ? "on" : ""}" data-v="${i}">${esc(d.label)}</button>`).join("");
     const on = $("#tabs .on"); if (on) $("#tabs").scrollLeft = on.offsetLeft - $("#tabs").clientWidth / 2 + on.offsetWidth / 2;   // 고른 날이 보이게
+    tbar();
   }
+  const tbar = () => tabBar();
+  $("#tabs").onscroll = tbar;
   function draw(mapOnly) {
     layer.clearLayers(); segs = []; markers = [];
     const days = st.view < 0 ? t.days : [t.days[st.view]], bounds = [];
@@ -1408,7 +1434,7 @@ function viewPlan(t, q) {
   }
   $("#tabs").onclick = e => { const b = e.target.closest("[data-v]"); if (!b) return; st.view = +b.dataset.v; tabs(); draw();
     if (st.view >= 0) prefetchFood(t.days[st.view].stops.filter(okStop)); };
-  $("#recommend").onclick = e => recommendTrip(t, e.currentTarget);
+  $("#recommend").onclick = e => recommendTrip(t, e.currentTarget, st.view);
   $("#edit").onclick = () => { st.editing = true; $("#bar").hidden = false; draw(); $(".sheet").scrollIntoView({ behavior: "smooth" }); };
   $("#done").onclick = () => { st.editing = false; $("#bar").hidden = true; draw(); };
   $("#del-sel").onclick = () => {                    // ☑ 고른 일정 지우기
@@ -1617,27 +1643,32 @@ function planDays(sights, sizes) {               // 가까운 곳끼리 하루�
   }
   return out;
 }
-async function recommendTrip(t, btn) {
-  const empty = t.days.map((d, i) => d.stops.length ? -1 : i).filter(i => i >= 0);
-  if (!empty.length) return alert("모든 날에 이미 일정이 있어요. 추천을 받으려면 [일정 편집]에서 비우고 싶은 날의 장소를 지워 주세요.");
-  if (!confirm(`${placeName(t)} 주변 볼거리로 일정이 비어 있는 ${empty.length}일을 채울까요?\n(이미 일정이 있는 날은 그대로 두고, 넣은 뒤 [일정 편집]에서 고칠 수 있어요)`)) return;
-  const label = btn.textContent; btn.disabled = true; btn.textContent = "🔎 볼거리 찾는 중… (최대 1분)";
+const toMin = v => { const [h, m] = v.split(":").map(Number); return h * 60 + m; };
+async function recommendTrip(t, btn, only) {      // only: 보고 있는 날만 (전체면 -1) — 일정이 있어도 빈 시간에만 넣음
+  const last = t.days.length - 1;
+  const slotsFor = i => {
+    const base = t.days.length > 2 && i === 0 ? ["15:00", "17:00"] : t.days.length > 2 && i === last ? ["10:00", "12:00"] : ["10:00", "12:30", "15:00", "17:30"];
+    const busy = t.days[i].stops.filter(x => goodTime(x.time)).map(x => toMin(x.time));
+    return base.filter(x => busy.every(b => Math.abs(b - toMin(x)) >= 90));   // 앞뒤 1시간 30분 안에 일정이 없으면 빈 시간
+  };
+  const target = (only >= 0 ? [only] : t.days.map((_, i) => i)).map(i => ({ i, slots: slotsFor(i) })).filter(x => x.slots.length);
+  if (!target.length) return alert(only >= 0 ? "이날은 빈 시간이 없어요." : "모든 날에 빈 시간이 없어요.");
+  const n = target.reduce((a, x) => a + x.slots.length, 0);
+  if (!confirm(`${placeName(t)} 주변 볼거리로 ${only >= 0 ? t.days[only].label + "의" : target.length + "일의"} 빈 시간 ${n}곳을 채울까요?\n(이미 있는 일정은 그대로 두고, 넣은 뒤 [일정 편집]에서 고칠 수 있어요)`)) return;
+  const label = btn.textContent; btn.disabled = true; btn.textContent = "🔎 찾는 중…";
   try {
     if (!t.center) { const r = await geocode(placeQuery(t)); if (!r[0]) throw new Error("여행지 위치를 찾지 못했어요"); t.center = { lat: +r[0].lat, lng: +r[0].lon }; }
     const have = new Set(t.days.flatMap(d => d.stops.map(s => s.name)));
     let sights = (await findSights(t.center, 6000)).filter(x => !have.has(x.name));
-    if (sights.length < empty.length * 2) sights = (await findSights(t.center, 20000)).filter(x => !have.has(x.name));   // 작은 도시는 넓혀서 다시
+    if (sights.length < n) sights = (await findSights(t.center, 20000)).filter(x => !have.has(x.name));   // 작은 도시는 넓혀서 다시
     if (!sights.length) throw new Error("주변에서 추천할 볼거리를 찾지 못했어요");
-    const last = t.days.length - 1;
-    const sizes = empty.map(i => t.days.length > 2 && (i === 0 || i === last) ? 2 : 4);   // 도착·출발하는 날은 가볍게
-    const TIMES = { 2: (i) => i === 0 ? ["15:00", "17:00"] : ["10:00", "12:00"], 4: () => ["10:00", "12:30", "15:00", "17:30"] };
     let added = 0;
-    planDays(sights, sizes).forEach((route, k) => {
-      const di = empty[k], times = TIMES[sizes[k]](di);
+    planDays(sights, target.map(x => x.slots.length)).forEach((route, k) => {
+      const { i, slots } = target[k], d = t.days[i];
       route.forEach((x, j) => {
-        const prev = route[j - 1];
-        t.days[di].stops.push({ time: times[j] || ":", name: x.name, lat: +x.lat, lng: +x.lng,
-          mode: prev ? (km(prev, x) < 1.5 ? "walk" : "bus") : "", note: `✨ 추천 · ${x.kind}${x.local && x.local !== x.name ? " · " + x.local : ""}` });
+        const prev = route[j - 1], st = { time: slots[j], name: x.name, lat: +x.lat, lng: +x.lng,
+          mode: prev ? (km(prev, x) < 1.5 ? "walk" : "bus") : "", note: `✨ 추천 · ${x.kind}${x.local && x.local !== x.name ? " · " + x.local : ""}` };
+        const at = d.stops.findIndex(y => goodTime(y.time) && y.time > st.time); d.stops.splice(at < 0 ? d.stops.length : at, 0, st);   // 시간 순서 자리에
         added++;
       });
     });
@@ -1674,9 +1705,11 @@ function viewBudget(t, q) {
     return money(r < 50 ? Math.round(v) : Math.round(v * 100) / 100, showCur); };
   app.innerHTML = `
   ${tripHead(t, "budget", `우리가 쓴 돈 기록 💰${ART.scribble}`)}
-  <section class="card" id="add" style="margin-top:30px">
-    <h2><span class="no">1</span> <span class="t">금액 추가</span></h2>${ART.coins}
-    <button class="main" id="open-add">➕ 금액 추가</button>
+  <section class="card" id="add" style="margin-top:30px"><h2><span class="no">1</span> <span class="t">사용 내역</span></h2>${ART.coins}
+    <div class="tabs one" id="tabs"></div><div class="tbar" id="tbar"><i></i></div>
+    <div class="btn3 ctl"><button class="main" id="open-add">➕ 금액 추가</button><button class="main" id="settle-btn">➗ 1/n 계산</button><button class="main" id="rate-btn">💱 환율 설정</button></div>
+    <div class="box" id="rate-box" hidden style="margin-top:10px"><div class="rates" id="rates"></div></div>
+    <div class="box" id="settle" hidden style="margin-top:10px"></div>
     <form class="box f" id="form" hidden>
       <label>구분</label><div class="chips">${Object.entries(CATS).map(([c, i], k) => `<label><input type="radio" name="cat" value="${c}" ${k ? "" : "checked"}>${i} ${c}</label>`).join("")}</div>
       <label>날짜</label><select id="day">${t.days.map(d => `<option value="${esc(d.label)}">${esc(d.label)} · ${esc(d.date)}</option>`).join("")}<option value="날짜 없음">날짜 없음</option></select>
@@ -1689,15 +1722,9 @@ function viewBudget(t, q) {
       <label>메모</label><input id="memo" placeholder="예: 저녁 2인">
       <span></span><div><div class="btn3"><button class="main" type="submit" id="save">💾 저장</button><button type="button" class="danger" id="del-item" hidden>🗑 삭제</button><button type="button" id="close-add">✖ 닫기</button></div><div class="msg" id="msg"></div></div>
     </form>
-  </section>
-  <section class="card"><h2><span class="no">2</span> <span class="t">사용 내역</span></h2>
-    <div class="tabs" id="tabs" style="justify-content:flex-start"></div>
     <div class="box"><div class="chips showcur" id="showcur">${[...new Set([localCur, "KRW"])].map(c => `<label><input type="radio" name="showcur" value="${c}" ${c === showCur ? "checked" : ""}>${`${c} 기준`}</label>`).join("")}</div><div id="list"></div></div></section>
-  <section class="card"><h2><span class="no">3</span> <span class="t">집계</span></h2>
+  <section class="card"><h2><span class="no">2</span> <span class="t">집계</span></h2>
     <div class="charts"><div class="box chart"><h3>👤 결제자별</h3><div id="c-payer"></div></div><div class="box chart"><h3>🏷️ 구분별</h3><div id="c-cat"></div></div></div></section>
-  <section class="card"><div class="half"><button class="main" id="settle-btn">➗ 1/n 계산</button><button class="main" id="rate-btn">💱 환율 설정</button></div>
-    <div class="box" id="rate-box" hidden style="margin-top:10px"><div class="rates" id="rates"></div></div>
-    <div class="box" id="settle" hidden style="margin-top:10px"></div></section>
   <div class="foot">${ART.suitcase}${stampHTML(t)}</div>`;
 
   function payersUI() {
@@ -1710,6 +1737,7 @@ function viewBudget(t, q) {
   function render() {
     const days = [...new Set([...t.days.map(d => d.label), ...B.items.map(i => i.day)])].sort((a, b) => dayOrder(a) - dayOrder(b));
     $("#tabs").innerHTML = ["전체", ...days].map(d => `<button class="${d === view ? "on" : ""}" data-v="${esc(d)}">${esc(d)}</button>`).join("");
+    const on = $("#tabs .on"); if (on) $("#tabs").scrollLeft = on.offsetLeft - $("#tabs").clientWidth / 2 + on.offsetWidth / 2; tabBar();
     const items = scoped(), total = items.reduce((s, it) => s + toBase(it), 0);
     let h = `<div class="total"><span>${view === "전체" ? "전체 합계" : esc(view) + " 합계"} · ${items.length}건</span><b>${shown(total)}</b></div>`;
     if (!items.length) h += `<div class="empty">아직 기록이 없어요. 위에서 [➕ 금액 추가]를 눌러 보세요.</div>`;
@@ -1760,7 +1788,7 @@ function viewBudget(t, q) {
     } catch (e) { return file; }
   }
   let editId = null;                                  // 수정 중인 기록 (없으면 새로 추가)
-  function openAdd(open) { $("#form").hidden = !open; $("#open-add").hidden = open; if (open) { $("#add").scrollIntoView({ behavior: "smooth" }); $("#amount").focus(); } else { $("#msg").textContent = ""; editId = null; $("#del-item").hidden = true; } }
+  function openAdd(open) { $("#form").hidden = !open; if (open) { $("#form").scrollIntoView({ behavior: "smooth", block: "start" }); $("#amount").focus(); } else { $("#msg").textContent = ""; editId = null; $("#del-item").hidden = true; } }
   function openEdit(it) {                             // ✏️ 수정: 기록 내용을 금액 추가 칸에 채워서 열기
     editId = it.id; $("#del-item").hidden = false;
     const radio = (n, v) => { const r = app.querySelector(`[name=${n}][value="${CSS.escape(v)}"]`); if (r) r.checked = true; };
@@ -1804,6 +1832,7 @@ function viewBudget(t, q) {
     $("#save").disabled = false;
   };
   $("#tabs").onclick = e => { const b = e.target.closest("[data-v]"); if (b) { view = b.dataset.v; render(); } };
+  $("#tabs").onscroll = tabBar;
   $("#showcur").onchange = e => { showCur = e.target.value; localStorage.setItem(SHOW_KEY, showCur); render(); };
   $("#list").onclick = async e => {
     const r = e.target.closest(".receipt");
