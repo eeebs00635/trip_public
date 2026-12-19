@@ -146,6 +146,7 @@
   .tabs, .controls, .legend { display:flex; flex-wrap:wrap; gap:6px; justify-content:center; margin:10px 0; }
   #map { height:32vh; min-height:200px; border:2px solid var(--pen); border-radius:10px; box-shadow:4px 4px 0 var(--pen-l); }
   .legend span { font-size:.95rem; color:var(--sub); display:flex; align-items:center; gap:4px; }
+  .legend .br { flex-basis:100%; height:0; }   /* 택시·렌트카·비행기는 다음 줄 */
   .legend i { width:18px; height:4px; border-radius:2px; display:inline-block; }
   .sheet { margin:44px 0 50px; padding:22px 18px 26px; background:linear-gradient(180deg,#eae8e2 0,#fbfbf8 20px,#fbfbf8 calc(100% - 24px),#eae8e2 100%); }
   .sheet::before, .sheet::after { content:""; position:absolute; left:0; right:0; height:36px; pointer-events:none; background-size:100% 100%; }
@@ -156,7 +157,9 @@
   .sheet:has(.sheet-ticket) { padding-bottom:70px; }
   .sheet .sheet-ticket .doodle { top:auto; bottom:6px; right:22px; transform:rotate(-6deg); }
   .day-h { display:flex; align-items:baseline; gap:8px; margin:16px 0 4px; }
-  .day-h b { font-family:"Nanum Pen Script",cursive; font-weight:400; font-size:2rem; color:#8e99e3; line-height:1; }
+  .day-h { align-items:center; }
+  .day-h b { display:inline-block; padding:2px 14px; border:2px solid var(--pen); border-radius:12px 16px 12px 14px; background:#fff;   /* 위 날짜 선택 버튼과 같은 동그란 상자 */
+             font-family:"Gaegu",sans-serif; font-weight:700; font-size:1rem; color:var(--pen-d); line-height:1.5; }
   .day-h span { font-weight:700; color:var(--sub); }
   ol { list-style:none; padding:0; margin:0; }
   li { position:relative; display:grid; grid-template-columns:52px 24px 1fr; gap:0 8px; align-items:start; padding:6px 4px; border-radius:10px; cursor:pointer; }
@@ -168,7 +171,7 @@
           display:grid; place-items:center; font-family:"Do Hyeon",sans-serif; font-size:.75rem; }
   li .bd { min-width:0; overflow-wrap:anywhere; }
   li .bd b { font-family:"Do Hyeon",sans-serif; font-weight:400; font-size:1.2rem; }
-  li small { display:block; color:var(--pen); font-size:1rem; } li small::before { content:"• "; }
+  li small { display:block; color:var(--pen); font-size:1rem; letter-spacing:-1px; line-height:1.4; }   /* 일정 메모: 글자 간격 좁게 */ li small::before { content:"• "; }
   .lnk { display:inline-block; padding:0 8px; margin:2px 0; border:1.5px solid var(--pen); border-radius:999px; background:#fff; color:var(--pen); text-decoration:none; font-weight:700; }
   .lnk.budget { padding:2px 14px; font-size:1.05rem; background:var(--yel-s); border-color:#d9b84a; color:#6b5200; }
   .food { position:relative; z-index:1; grid-column:1 / -1; margin-top:8px; padding:10px; border-radius:10px; background:#fff; border:1.8px dashed #b8c1ee; cursor:default; font-size:1rem; }
@@ -205,14 +208,15 @@
   .item .amt small { display:block; font-family:"Gaegu",sans-serif; font-size:.85rem; color:var(--sub); }
   .item .files { grid-column:2 / -1; display:flex; flex-wrap:wrap; gap:6px; } .item .files a { font-size:.9rem; }
   .item .del { grid-column:3; justify-self:end; }
-  .charts { display:grid; grid-template-columns:repeat(auto-fit, minmax(250px, 1fr)); gap:14px; }
+  .charts { display:grid; grid-template-columns:1fr 1fr; gap:10px; }   /* 결제자별·구분별 나란히, 범례는 도넛 아래 */
+  .charts .box { padding:10px; min-width:0; }
   .chart h3 { margin:0 0 8px; font-family:"Do Hyeon",sans-serif; font-weight:400; font-size:1.2rem; }
-  .donut-wrap { display:flex; gap:14px; align-items:center; }
-  .donut { flex:none; position:relative; width:120px; height:120px; border-radius:50%; }
-  .donut::after { content:""; position:absolute; inset:26px; border-radius:50%; background:#fff; }
+  .donut-wrap { display:flex; flex-direction:column; gap:10px; align-items:center; }
+  .donut { flex:none; position:relative; width:min(120px, 100%); aspect-ratio:1; border-radius:50%; }
+  .donut::after { content:""; position:absolute; inset:22%; border-radius:50%; background:#fff; }
   .donut span { position:absolute; inset:0; display:grid; place-items:center; z-index:1; font-family:"Do Hyeon",sans-serif; font-size:.85rem; text-align:center; line-height:1.2; color:var(--pen-d); }
-  .legend2 { list-style:none; margin:0; padding:0; font-size:.95rem; }
-  .legend2 li { display:flex; align-items:center; gap:6px; padding:0; cursor:default; grid-template-columns:none; }
+  .legend2 { list-style:none; margin:0; padding:0; font-size:.9rem; align-self:stretch; }
+  .legend2 li { display:flex; flex-wrap:wrap; align-items:center; gap:0 6px; padding:0; cursor:default; grid-template-columns:none; }
   .legend2 li::before { display:none; }
   .legend2 i { width:12px; height:12px; border-radius:3px; flex:none; } .legend2 small { color:var(--sub); }
   .tx { margin:6px 0; padding:6px 10px; background:var(--yel-s); border-radius:8px; font-weight:700; }
@@ -760,15 +764,21 @@ function shareLink(t) {
 }
 const newCode = () => [...crypto.getRandomValues(new Uint8Array(18))].map(b => "abcdefghijklmnopqrstuvwxyz0123456789"[b % 36]).join("");
 const memberOf = name => ({ name: (name || "").trim().slice(0, 20) || "일행", joined: { ".sv": "timestamp" } });
-function addPayers(t, names) {                    // 일행 이름을 가계부 결제자에 추가 (처음의 "나"는 기록이 없으면 내 이름으로 바꿈)
+function addPayers(t, names, isOwner) {           // 일행 이름을 가계부 결제자에 추가
   const P = t.budget.payers; let changed = false;
   const me = myName();
-  if (me && P.includes("나") && !P.includes(me) && !t.budget.items.some(it => it.payer === "나")) { P[P.indexOf("나")] = me; changed = true; }
+  if (isOwner && me && P.includes("나")) {        // 처음 만든 사람의 "나" = 내 이름 → "나"를 없애고, "나"로 적은 내역도 내 이름으로
+    t.budget.items.forEach(it => { if (it.payer === "나") it.payer = me; });
+    P.splice(P.indexOf("나"), 1); if (!P.includes(me)) P.unshift(me); changed = true;
+  }
   for (const n of names) if (n && !P.includes(n)) { P.push(n); changed = true; }
   return changed;
 }
 async function syncPayers(t) {                    // 참여자 목록과 결제자 맞추기
-  try { const m = await db(`trips/${t.id}/members`); if (addPayers(t, Object.values(m || {}).map(x => x.name))) { save(); return true; } } catch (e) {}
+  try {
+    const [m, owner] = await Promise.all([db(`trips/${t.id}/members`), db(`trips/${t.id}/owner`)]);
+    if (addPayers(t, Object.values(m || {}).map(x => x.name), owner === auth.uid)) { save(); return true; }
+  } catch (e) {}
   return false;
 }
 async function membersUI(t) {                     // 준비 페이지 ⑥: 참여자 목록 (👑 = 만든 사람)
@@ -845,12 +855,11 @@ function viewHome() {
   app.innerHTML = `
   <div class="top">
     <h1><span class="brush">✈️ 나의 여행 노트</span></h1>
-    <span class="script">여행을 만들고 준비 · 일정 · 가계부를 한 곳에서 ✍</span>
     <div class="btns"><span class="msg">👤 ${esc(myName() || "카카오 로그인됨")}</span><button class="small" id="rename">이름 바꾸기</button><button class="small" id="logout">로그아웃</button></div>
     <div class="msg" id="home-msg">${viewHome.note || ""}</div>
   </div>
   <section class="card" style="margin-top:20px">
-    <h2><span class="no">1</span> <span class="t">내 여행</span> <small>여행을 누르면 준비 페이지가 열려요</small></h2>
+    <h2><span class="no">1</span> <span class="t">내 여행</span></h2>
     ${ART.suitcase}
     <div class="trips">${tripCards()}</div>
   </section>
@@ -1021,7 +1030,7 @@ function viewPrep(t) {
   app.innerHTML = `
   <header class="torn">
     ${stampHTML(t)}
-    <span class="dates">${esc(md(t.start))} - ${esc(md(t.end))}<br>${n}박 ${n + 1}일 · 📍 ${esc(placeName(t))}</span>
+    <span class="dates">${esc(md(t.start))} - ${esc(md(t.end))}<br>${n}박 ${n + 1}일<br>📍 ${esc(placeName(t))}</span>
     <h1>${esc(t.name)}</h1>
     <span class="script">체크리스트 ${ART.scribble}${ART.tick}</span>
     <span class="dday">${ddayOf(t)}</span>
@@ -1050,14 +1059,11 @@ function viewPrep(t) {
       <span></span><div><button class="main" type="submit">💾 설정 저장</button><div class="msg" id="s-msg"></div></div>
     </form>
     <div class="btns"><button id="export">⬇ 백업 파일 내보내기</button><button class="danger" id="del-trip">🗑 이 여행 삭제</button></div>
-    <p class="hint">여행은 카카오 계정에 저장돼서 다른 기기에서 로그인해도 그대로 보여요. 백업 파일은 여행 내용과 영수증 사진을 내 기기에 따로 보관해 둘 때 써요.<br>
-      이 여행을 만든 사람(👑)이 삭제하면 일행에게서도 사라지고, 다른 참여자가 삭제하면 내 목록에서만 빠져요.</p>
   </section>
   <section class="card">
-    <h2><span class="no">6</span> <span class="t">일행 초대</span> <small>링크를 받은 일행과 일정·가계부를 실시간으로 같이 고쳐요</small></h2>
+    <h2><span class="no">6</span> <span class="t">일행 초대</span></h2>
     <div class="box"><p class="msg">☁️ <span id="share-state"></span></p><div class="payers" id="members"></div>
-      <div class="btns"><button class="main" id="share-send">💬 카카오톡으로 초대 링크 보내기</button></div>
-      <p class="hint">초대 링크를 받은 사람이 카카오로 로그인하고 참여하면, 같은 여행을 보고·고치고·초대할 수 있어요. 영수증 사진은 올린 사람 기기에만 있어요.</p></div>
+      <div class="btns"><button class="main" id="share-send">💬 카카오톡으로 초대 링크 보내기</button></div></div>
   </section>
   <div class="foot">${ART.camera}${stampHTML(t)}</div>`;
 
@@ -1156,7 +1162,7 @@ function viewPlan(t, q) {
   app.innerHTML = `
   <div class="top">
     <h1><span class="brush">${esc(t.name)}</span></h1>
-    <span class="dates">${esc(md(t.start))} - ${esc(md(t.end))} · ${n}박 ${n + 1}일 · 📍 ${esc(placeName(t))}</span>
+    <span class="dates">${esc(md(t.start))} - ${esc(md(t.end))} · ${n}박 ${n + 1}일<br>📍 ${esc(placeName(t))}</span>
     <span class="script">일자별 이동 동선 ✈</span>
     ${topLinks(t, "plan")}
   </div>
@@ -1164,9 +1170,9 @@ function viewPlan(t, q) {
   <section class="card"><h2><span class="no">2</span> <span class="t">동선 지도</span></h2>${ART.bus}
     <div id="map"></div>
     <div class="controls"><button class="dark" id="edit">✏️ 일정 편집</button><button class="main" id="recommend">✨ 추천 일정</button></div>
-    <div class="legend">${Object.values(MODES).map(m => `<span><i style="background:${m.color}"></i>${m.name}</span>`).join("")}</div>
+    <div class="legend">${Object.values(MODES).map((m, i) => (i === 4 ? `<span class="br"></span>` : "") + `<span><i style="background:${m.color}"></i>${m.name}</span>`).join("")}</div>
   </section>
-  <section class="card sheet"><h2><span class="no">3</span> <span class="t">일정</span> <small>일정을 누르면 근처 맛집과 [가계부 작성]이 보여요</small></h2>${ART.camera}
+  <section class="card sheet"><h2><span class="no">3</span> <span class="t">일정</span></h2>${ART.camera}
     <div id="list"></div><span class="sheet-ticket">${ART.ticket}</span></section>
   <div class="bar" id="bar" hidden><button class="main" id="done">✔ 편집 끝내기</button><span class="hint">고친 내용은 바로 계정에 저장돼요.</span></div>
   <div class="foot">${stampHTML(t)}</div>`;
@@ -1485,15 +1491,15 @@ function viewBudget(t, q) {
       <span></span><div><button class="main" type="submit" id="save">💾 가계부에 저장</button> <button type="button" id="close-add">✖ 닫기</button><div class="msg" id="msg"></div></div>
     </form>
   </section>
-  <section class="card"><h2><span class="no">2</span> <span class="t">사용 내역</span> <small>전체 또는 Day를 골라 보세요</small></h2>
+  <section class="card"><h2><span class="no">2</span> <span class="t">사용 내역</span></h2>
     <div class="tabs" id="tabs" style="justify-content:flex-start"></div><div class="box" id="list"></div></section>
-  <section class="card"><h2><span class="no">3</span> <span class="t">집계</span> <small>전체 기준 · 원화(KRW) 환산</small></h2>
+  <section class="card"><h2><span class="no">3</span> <span class="t">집계</span></h2>
     <div class="charts"><div class="box chart"><h3>👤 결제자별</h3><div id="c-payer"></div></div><div class="box chart"><h3>🏷️ 구분별</h3><div id="c-cat"></div></div></div></section>
   <section class="card"><h2><span class="no">4</span> <span class="t">1/n 정산</span></h2>
     <button class="main" id="settle-btn">➗ 1/n 계산하기</button><div class="box" id="settle" hidden style="margin-top:10px"></div></section>
-  <section class="card"><h2><span class="no">⚙</span> <span class="t">환율 · 결제자 설정</span> <small>여러 화폐는 아래 환율로 원화(KRW)로 바꿔서 합쳐요</small></h2>
+  <section class="card"><h2><span class="no">⚙</span> <span class="t">환율 · 결제자 설정</span></h2>
     <div class="box"><div class="rates" id="rates"></div><div class="payers" id="payers"></div>
-      <div class="msg" id="msg2"></div><p class="hint">※ 기본 환율은 예시 값이에요. 실제 환전한 환율로 고쳐 주세요. (고치면 바로 저장돼요)</p></div></section>
+      <div class="msg" id="msg2"></div></div></section>
   <div class="foot">${ART.suitcase}${stampHTML(t)}</div>`;
 
   function payersUI() {
