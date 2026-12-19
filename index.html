@@ -67,6 +67,7 @@
   .stamp span { display:block; font-size:.66rem; letter-spacing:2px; } .stamp small { display:block; font-size:.62rem; }
   .torn .doodle-plane { position:absolute; right:22px; bottom:40px; width:110px; height:56px; opacity:.8; }
   .links { margin:0 14px 18px; }
+  .lk { display:grid; width:max-content; max-width:100%; } .lk .link { width:auto; }
 
   /* 구역 */
   .card { position:relative; margin:0 14px 26px; }
@@ -965,7 +966,7 @@ function topLinks(t, here) {
   if (here !== "prep") L.push(`<a class="link" href="#/trip/${t.id}">📋 준비 페이지 보기 click →</a>`);
   if (here !== "plan") L.push(`<a class="link" href="#/trip/${t.id}/plan">🗺️ 일자별 이동 지도 보기 click →</a>`);
   if (here !== "budget") L.push(`<a class="link" href="#/trip/${t.id}/budget">💰 가계부 보기 click →</a>`);
-  return L.join("");
+  return `<div class="lk">${L.join("")}</div>`;     // 단추 길이를 가장 긴 것에 맞춤
 }
 const stampHTML = t => `<div class="stamp"><b>${esc((t.city || t.dest || "").toUpperCase())}</b><span>✈ TRAVEL ✈</span><small>${esc(t.start.replace(/-/g, "."))}</small></div>`;
 
