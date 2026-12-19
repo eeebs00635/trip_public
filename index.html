@@ -250,7 +250,8 @@
   .item .amt small { display:block; font-family:"Gaegu",sans-serif; font-size:.85rem; color:var(--sub); }
   .item .files { grid-column:2 / -1; grid-row:2; display:flex; flex-wrap:wrap; gap:6px; } .item .files a { font-size:.9rem; }
   .item .amt { white-space:nowrap; }
-  .item .del { justify-self:end; }   /* 한 기록을 한 줄로: 구분 · 장소 · 금액 · 삭제 */
+  .item .edit { justify-self:end; }   /* 한 기록을 한 줄로: 구분 · 장소 · 금액 · 수정 */
+  .btn3 { display:grid; grid-auto-flow:column; grid-auto-columns:1fr; gap:8px; } .btn3 button { padding:6px 0; white-space:nowrap; }
   .half { display:grid; grid-template-columns:1fr 1fr; gap:10px; } .half button { padding:8px 0; }
   .showcur { justify-content:center; margin:0 0 10px; } .showcur label { padding:0 12px; font-size:.95rem; }
   .charts { display:grid; grid-template-columns:1fr 1fr; gap:10px; }   /* 결제자별·구분별 나란히, 범례는 도넛 아래 */
@@ -1666,7 +1667,7 @@ function viewBudget(t, q) {
       <label>결제자</label><div class="row2"><select id="payer"></select><button type="button" id="add-payer">＋ 결제자 추가</button></div>
       <label>첨부파일</label><div><input id="files" type="file" multiple accept="image/*,application/pdf"><div class="hint">🔒 영수증은 이 기기에만 보관돼요. 사진은 자동으로 줄여서 저장해요.</div></div>
       <label>메모</label><input id="memo" placeholder="예: 저녁 2인">
-      <span></span><div><button class="main" type="submit" id="save">💾 가계부에 저장</button> <button type="button" id="close-add">✖ 닫기</button><div class="msg" id="msg"></div></div>
+      <span></span><div><div class="btn3"><button class="main" type="submit" id="save">💾 저장</button><button type="button" class="danger" id="del-item" hidden>🗑 삭제</button><button type="button" id="close-add">✖ 닫기</button></div><div class="msg" id="msg"></div></div>
     </form>
   </section>
   <section class="card"><h2><span class="no">2</span> <span class="t">사용 내역</span></h2>
@@ -1700,7 +1701,7 @@ function viewBudget(t, q) {
         <span class="what"><b>${esc(it.place || it.cat)}</b><small>${esc(it.cat)} · ${esc(it.method)} · ${esc(it.payer)}${it.memo ? " · " + esc(it.memo) : ""}</small></span>
         <span class="amt">${it.cur === showCur ? money(it.amount, it.cur) : shown(toBase(it))}</span>
         ${it.files && it.files.length ? `<span class="files">${it.files.map((f, k) => `<a href="#" class="receipt" data-id="${it.id}" data-k="${k}">🔒 ${esc(f.name)}</a>`).join("")}</span>` : ""}
-        <button class="small del" data-id="${it.id}">삭제</button></div>`).join("");
+        <button class="small edit" data-id="${it.id}">✏️ 수정</button></div>`).join("");
     });
     $("#list").innerHTML = h;
     charts(B.items);
@@ -1738,10 +1739,23 @@ function viewBudget(t, q) {
       return await new Promise(ok => c.toBlob(ok, "image/jpeg", .8));
     } catch (e) { return file; }
   }
-  function openAdd(open) { $("#form").hidden = !open; $("#open-add").hidden = open; if (open) { $("#add").scrollIntoView({ behavior: "smooth" }); $("#amount").focus(); } else $("#msg").textContent = ""; }
+  let editId = null;                                  // 수정 중인 기록 (없으면 새로 추가)
+  function openAdd(open) { $("#form").hidden = !open; $("#open-add").hidden = open; if (open) { $("#add").scrollIntoView({ behavior: "smooth" }); $("#amount").focus(); } else { $("#msg").textContent = ""; editId = null; $("#del-item").hidden = true; } }
+  function openEdit(it) {                             // ✏️ 수정: 기록 내용을 금액 추가 칸에 채워서 열기
+    editId = it.id; $("#del-item").hidden = false;
+    const radio = (n, v) => { const r = app.querySelector(`[name=${n}][value="${CSS.escape(v)}"]`); if (r) r.checked = true; };
+    radio("cat", it.cat); radio("method", it.method);
+    if (![...$("#day").options].some(o => o.value === it.day)) $("#day").add(new Option(it.day, it.day));
+    if (![...$("#cur").options].some(o => o.value === it.cur)) $("#cur").add(new Option(it.cur));
+    if (![...$("#payer").options].some(o => o.value === it.payer)) $("#payer").add(new Option(it.payer));
+    $("#day").value = it.day; $("#place").value = it.place || ""; $("#cur").value = it.cur; $("#amount").value = it.amount;
+    $("#payer").value = it.payer; $("#memo").value = it.memo || ""; $("#files").value = "";
+    $("#msg").textContent = it.files && it.files.length ? `📎 첨부 ${it.files.length}개는 그대로 있어요. 새 파일을 고르면 추가돼요.` : "";
+    openAdd(true); editId = it.id; $("#del-item").hidden = false;
+  }
   const addPayer = () => { const n = (prompt("추가할 결제자 이름을 입력하세요") || "").trim(); if (n && !B.payers.includes(n)) { B.payers.push(n); save(); payersUI(); $("#payer").value = n; render(); } };
 
-  $("#open-add").onclick = () => openAdd(true);
+  $("#open-add").onclick = () => { editId = null; $("#del-item").hidden = true; ["#place", "#amount", "#memo", "#files"].forEach(k => $(k).value = ""); $("#cur").value = localCur; openAdd(true); };
   const backToPlan = () => { location.hash = `#/trip/${t.id}/plan?day=${encodeURIComponent(q.get("day") || "")}`; };   // 일정에서 왔으면 일정으로
   $("#close-add").onclick = () => q.get("from") === "plan" ? backToPlan() : openAdd(false);
   $("#add-payer").onclick = addPayer;
@@ -1758,9 +1772,11 @@ function viewBudget(t, q) {
         const key = uid(); await files.put(key, blob);
         saved.push({ key, name: f.name, type: blob.type || f.type });
       }
-      const day = $("#day").value;
-      B.items.push({ id: uid(), day, date: dayDate(day), place: $("#place").value.trim(), cat: app.querySelector("[name=cat]:checked").value,
-        cur: $("#cur").value, amount, method: app.querySelector("[name=method]:checked").value, payer: $("#payer").value, memo: $("#memo").value.trim(), files: saved, ts: Date.now() });
+      const day = $("#day").value, data = { day, date: dayDate(day), place: $("#place").value.trim(), cat: app.querySelector("[name=cat]:checked").value,
+        cur: $("#cur").value, amount, method: app.querySelector("[name=method]:checked").value, payer: $("#payer").value, memo: $("#memo").value.trim() };
+      const old = editId && B.items.find(x => x.id === editId);
+      if (old) { Object.assign(old, data, { files: [...(old.files || []), ...saved] }); save(); openAdd(false); render(); $("#save").disabled = false; return; }   // 수정 저장
+      B.items.push({ id: uid(), ...data, files: saved, ts: Date.now() });
       save();
       if (q.get("from") === "plan") return backToPlan();      // 일정의 [가계부 작성]으로 왔으면 저장 후 일정으로 돌아감
       $("#amount").value = ""; $("#memo").value = ""; $("#files").value = ""; $("#msg").textContent = "✅ 저장했어요!"; render();   // 가계부에서 쓴 건 그대로 머묾
@@ -1772,10 +1788,12 @@ function viewBudget(t, q) {
   $("#list").onclick = async e => {
     const r = e.target.closest(".receipt");
     if (r) { e.preventDefault(); const it = B.items.find(x => x.id === r.dataset.id); return showViewer(it.files[r.dataset.k]); }
-    const d = e.target.closest(".del"); if (!d || !confirm("이 기록을 삭제할까요? (첨부한 영수증도 함께 지워져요)")) return;
-    const it = B.items.find(x => x.id === d.dataset.id);
+    const ed = e.target.closest(".edit"); if (ed) openEdit(B.items.find(x => x.id === ed.dataset.id));
+  };
+  $("#del-item").onclick = async () => {              // 수정 중인 기록 삭제
+    const it = B.items.find(x => x.id === editId); if (!it || !confirm("이 기록을 삭제할까요? (첨부한 영수증도 함께 지워져요)")) return;
     for (const f of it.files || []) await files.del(f.key).catch(() => {});
-    B.items = B.items.filter(x => x.id !== d.dataset.id); save(); render();
+    B.items = B.items.filter(x => x.id !== it.id); save(); openAdd(false); render();
   };
   $("#settle-btn").onclick = () => { const b = $("#settle"); b.hidden = !b.hidden; if (!b.hidden) settleUI(); };   // 한 번 더 누르면 닫힘
   $("#rate-btn").onclick = () => { const b = $("#rate-box"); b.hidden = !b.hidden; };
