@@ -45,6 +45,9 @@
   body.lined .card { margin-bottom:36px; line-height:36px; }
   body.lined .card > h2 { height:36px; min-height:0; margin:0; padding-top:0; padding-bottom:0; flex-wrap:nowrap; line-height:36px; overflow:visible; }
   body.lined .card > h2 .act { line-height:24px; }
+  body.lined .card > h2 > * { position:relative; top:-8px; }   /* 제목 글자가 가로줄 위에 앉게 */
+  body.lined .note:has(dl) dt, body.lined .note:has(dl) dd { line-height:27px; }   /* 숙박 정보: 줄간격 좁게 (상자 높이는 alignLines가 36px 배수로) */
+  body.lined .note:has(dl) { padding-top:5px; }
   body.lined .chk { gap:10px; align-items:center; min-height:36px; line-height:36px; }
   body.lined .chk label { align-items:center; }
   body.lined .chk input[type=checkbox] { margin:0; }
@@ -1042,6 +1045,8 @@ function timeMask(el) {
 // 배경 가로줄(36px 간격)을 체크리스트 첫 줄 위치에 맞춰 옮김
 function alignLines() {
   const r = document.body.classList.contains("lined") && $(".links");      // 첫 칸 위에서 30px 아래에 줄이 오게
+  document.querySelectorAll("body.lined .note:has(dl)").forEach(n => {   // 숙박 상자 높이를 36px 배수로 → 아래 칸이 다시 줄에 맞음
+    n.style.paddingBottom = ""; const h = n.offsetHeight; n.style.paddingBottom = (Math.ceil(h / 36) * 36 - h) + "px"; });
   document.body.style.backgroundPositionY = r ? `${((Math.round(r.getBoundingClientRect().top + scrollY) - 6) % 36 + 36) % 36}px` : "";
 }
 addEventListener("resize", alignLines); document.fonts && document.fonts.ready.then(alignLines);
