@@ -166,7 +166,8 @@
   .period input { padding:7px 4px; min-width:0; }
   .note .period { grid-template-columns:1fr auto; gap:4px 8px; } .note .period b { grid-row:1; grid-column:2; } .note .period input:last-child { grid-column:1; }   /* 숙박 기간: 시작일 ~ / 끝일 */
   input[type=date]::-webkit-date-and-time-value { text-align:left; }
-  .card > h2 .acts { margin-left:auto; display:flex; gap:6px; } .card > h2 .acts button { min-width:78px; }
+  .card > h2:has(.acts) { padding-right:0; } .card > h2:has(.acts) .t { white-space:nowrap; }   /* 제목은 한 줄, 단추는 오른쪽 끝 */
+  .card > h2 .acts { margin-left:auto; display:flex; gap:6px; flex:none; } .card > h2 .acts button { line-height:24px; }
   .note.pickable .drag { position:absolute; right:8px; top:4px; } .note.pickable.dragging { opacity:.6; }
   .note.pickable { position:relative; padding-left:40px; cursor:pointer; } .note.pickable:active { background:#eef0fb; }
   .pick-note { position:absolute; left:10px; top:8px; width:20px; height:20px; margin:0; accent-color:var(--pen); pointer-events:none; }
