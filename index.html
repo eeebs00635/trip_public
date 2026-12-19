@@ -35,9 +35,9 @@
   body.tp52 .foot { margin-left:52px; }
   /* 일정·가계부·설정(격자 배경): 여백은 격자 1칸(22px) */
   body.tp52:not(.lined) .torn { padding-left:22px; padding-right:22px; }
-  body.tp52:not(.lined) .card { margin-left:22px; margin-right:22px; }
+  body.tp52:not(.lined) .card { margin-left:14px; margin-right:14px; }   /* 내 여행 목록과 같은 여백 */
   body.tp52:not(.lined) .foot { margin-left:22px; }
-  body.tp52 .card.sheet, body.tp52:not(.lined) .card.sheet { margin-left:0; margin-right:0; padding-left:22px; padding-right:22px; }   /* 일정 종이: 화면 양끝까지, 민무늬 */
+  body.tp52 .card.sheet, body.tp52:not(.lined) .card.sheet { margin-left:0; margin-right:0; padding-left:14px; padding-right:14px; }   /* 일정 종이: 화면 양끝까지, 민무늬 */
   body.lined #count { flex-basis:auto; margin-left:auto; font-size:1.5rem; }
   body.lined .card > h2:has(#count) { padding-right:0; }
   /* 준비 페이지: 모든 글줄을 배경 가로줄(36px)에 맞춤 — 한 줄 = 36px 칸, 배경 줄은 alignLines()가 칸 아래쪽에 맞춰 옮김 */
