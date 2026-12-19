@@ -1251,7 +1251,7 @@ function viewPlan(t, q) {
     const box = li.querySelector(".food");
     if (!box.hidden) { box.hidden = true; return; }
     $$(".food").forEach(b => b.hidden = true); box.hidden = false;
-    const budget = `<div class="food-top"><a class="lnk budget" href="#/trip/${t.id}/budget?add=1&day=${encodeURIComponent(day.label)}&place=${encodeURIComponent(s.name)}">💰 가계부 작성</a></div>`;
+    const budget = `<div class="food-top"><a class="lnk budget" href="#/trip/${t.id}/budget?add=1&from=plan&day=${encodeURIComponent(day.label)}&place=${encodeURIComponent(s.name)}">💰 가계부 작성</a></div>`;
     const google = `<a class="lnk" href="https://www.google.com/maps/search/restaurants/@${s.lat},${s.lng},17z" target="_blank" rel="noopener">⭐ 구글 평점순 보기</a>`;
     let list = foodSaved(foodKey(s));
     if (!list) {
@@ -1582,7 +1582,8 @@ function viewBudget(t, q) {
   const addPayer = () => { const n = (prompt("추가할 결제자 이름을 입력하세요") || "").trim(); if (n && !B.payers.includes(n)) { B.payers.push(n); save(); payersUI(); $("#payer").value = n; render(); } };
 
   $("#open-add").onclick = () => openAdd(true);
-  $("#close-add").onclick = () => openAdd(false);
+  const backToPlan = () => { location.hash = `#/trip/${t.id}/plan?day=${encodeURIComponent(q.get("day") || "")}`; };   // 일정에서 왔으면 일정으로
+  $("#close-add").onclick = () => q.get("from") === "plan" ? backToPlan() : openAdd(false);
   $("#add-payer").onclick = addPayer;
   $("#form").onsubmit = async e => {
     e.preventDefault();
@@ -1600,7 +1601,9 @@ function viewBudget(t, q) {
       const day = $("#day").value;
       B.items.push({ id: uid(), day, date: dayDate(day), place: $("#place").value.trim(), cat: app.querySelector("[name=cat]:checked").value,
         cur: $("#cur").value, amount, method: app.querySelector("[name=method]:checked").value, payer: $("#payer").value, memo: $("#memo").value.trim(), files: saved, ts: Date.now() });
-      save(); $("#amount").value = ""; $("#memo").value = ""; $("#files").value = ""; $("#msg").textContent = "✅ 저장했어요!"; render();
+      save();
+      if (q.get("from") === "plan") return backToPlan();      // 일정의 [가계부 작성]으로 왔으면 저장 후 일정으로 돌아감
+      $("#amount").value = ""; $("#memo").value = ""; $("#files").value = ""; $("#msg").textContent = "✅ 저장했어요!"; render();   // 가계부에서 쓴 건 그대로 머묾
     } catch (err) { $("#msg").textContent = "⚠️ " + err.message; }
     $("#save").disabled = false;
   };
