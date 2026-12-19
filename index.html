@@ -62,7 +62,7 @@
   body.lined .addrow { margin-top:0; height:36px; align-items:center; }
   body.lined .addrow input, body.lined .addrow button { height:32px; padding-top:0; padding-bottom:0; line-height:28px; box-sizing:border-box; }
   body.lined .empty { padding:0; line-height:36px; }
-  body.lined .note { margin:0 0 36px; padding:0 12px; border:0; outline:1.8px dashed #b8c1ee; outline-offset:-1px; border-radius:10px; line-height:36px; }
+  body.lined .note { margin:0; padding:0 12px; border:0; outline:1.8px dashed #b8c1ee; outline-offset:-1px; border-radius:10px; line-height:36px; }
   body.lined .note .tag, body.lined .note .hint, body.lined dt, body.lined dd { line-height:36px; }
   body.lined .route { line-height:36px; gap:0 8px; } body.lined .route span { line-height:36px; } body.lined .route small { line-height:36px; }
   body.lined .lnk { line-height:22px; margin:0; vertical-align:middle; }
@@ -230,6 +230,9 @@
   .ed-results button { display:block; width:100%; text-align:left; border-radius:8px; margin-top:4px; font-size:.95rem; }
   .ed-results small { color:var(--sub); }
   .ed-add { width:100%; border-style:dashed; margin-bottom:8px; }
+  body.lined .ed-add { height:36px; margin:0; padding:0; line-height:30px; box-sizing:border-box; }
+  body.lined .note .btns { margin:0; height:36px; align-items:center; } body.lined .note .btns button { line-height:24px; }
+  body.lined .route > div { min-height:72px; } body.lined .note + .note { margin-top:0; }
   .bad { border-color:#d62828 !important; background:#fff5f5 !important; }
   .bar { position:sticky; bottom:0; z-index:1000; display:flex; flex-wrap:wrap; gap:8px; justify-content:center; padding:10px; background:#fbfbf8ee; border-top:2px dashed var(--pen-l); }
 
@@ -1094,9 +1097,10 @@ function viewPrep(t) {
   const n = nightsOf(t);
   const listSection = (key, no, title, render) => `
     <section class="card">
-      <h2><span class="no">${no}</span> <span class="t">${title}</span>
-        <button class="act small ${editing[key] ? "main" : ""}" data-edit="${key}">${editing[key] ? "💾 저장" : "✏️ 편집"}</button></h2>
-      ${editing[key] ? t[key].map((it, i) => `<div class="note">${key === "hotels" ? hotelEdit(it, i) : Object.keys(TEMPLATES[key]).map(k => {
+      <h2><span class="no">${no}</span> <span class="t">${title}</span></h2>
+      ${t[key].map((it, i) => !editing[key + ":" + i]       // 보기: 각 항목에 [✏️ 수정] / 수정 중: 입력 칸 + [💾 저장]
+        ? render(it).replace(/<\/div>\s*$/, `<div class="btns" style="justify-content:flex-end"><button class="small" data-edit="${key}:${i}">✏️ 수정</button></div></div>`)
+        : `<div class="note">${key === "hotels" ? hotelEdit(it, i) : Object.keys(TEMPLATES[key]).map(k => {
           const v = it[k] ?? "", at = `data-k="${key}" data-i="${i}" data-f="${k}"`;
           const name = k === "company" ? (key === "flights" ? "항공편" : key === "trains" ? "기차명" : LABELS[k]) : LABELS[k];
           const input = k === "label" && key !== "hotels" ? `<select ${at}>${["가는 편", "오는 편"].map(o => `<option ${o === v ? "selected" : ""}>${o}</option>`).join("")}</select>`
@@ -1108,8 +1112,8 @@ function viewPrep(t) {
             : `<input ${at} value="${esc(v)}">`;
           return `<label class="ef"><span>${name}</span>${input}</label>`; }).join("")}
           <div class="btns" style="justify-content:flex-end"><button class="small" data-mv="${key}:${i}:-1">↑</button><button class="small" data-mv="${key}:${i}:1">↓</button>
-          <button class="small danger" data-rm="${key}:${i}">삭제</button></div></div>`).join("") + `<button class="ed-add" data-new="${key}">+ 추가</button>`
-        : (t[key].length ? t[key].map(render).join("") : `<div class="empty">아직 없어요. [✏️ 편집]을 눌러 추가하세요.</div>`)}
+          <button class="small danger" data-rm="${key}:${i}">삭제</button><button class="small main" data-edit="${key}:${i}">💾 저장</button></div></div>`).join("")}
+      <button class="ed-add" data-new="${key}">+ 추가</button>
     </section>`;
   app.innerHTML = `
   ${tripHead(t, "prep", `체크리스트 ${ART.scribble}${ART.tick}`)}
@@ -1161,11 +1165,12 @@ function viewPrep(t) {
       app.querySelector(`[data-k=hotels][data-i="${i}"][data-f=address]`).value = p.display_name;
       app.querySelector("#hres-" + i).textContent = "✅ 주소를 넣었어요."; return;
     }
+    const edits = (k, i) => { const e = Object.fromEntries(Object.entries(editing).filter(([x]) => !x.startsWith(k + ":"))); if (i != null) e[k + ":" + i] = true; viewPrep.editing = e; };
     if (b.dataset.edit) { viewPrep.editing = { ...editing, [b.dataset.edit]: !editing[b.dataset.edit] }; return viewPrep(t); }
-    if (b.dataset.new === "hotels") { const last = t.hotels[t.hotels.length - 1]; t.hotels.push({ ...TEMPLATES.hotels, inDate: (last && last.outDate) || t.start, outDate: t.end }); save(); return viewPrep(t); }
-    if (b.dataset.new) { t[b.dataset.new].push({ ...TEMPLATES[b.dataset.new], ...([RIDE, FLIGHT].includes(TEMPLATES[b.dataset.new]) ? { date: t[b.dataset.new].length ? t.end : t.start, label: t[b.dataset.new].length ? "오는 편" : "가는 편" } : {}) }); save(); return viewPrep(t); }
-    if (b.dataset.rm) { const [k, i] = b.dataset.rm.split(":"); if (confirm("삭제할까요?")) { t[k].splice(+i, 1); save(); viewPrep(t); } return; }
-    if (b.dataset.mv) { const [k, i, d] = b.dataset.mv.split(":"), a = t[k], j = +i + +d; if (j >= 0 && j < a.length) { a.splice(j, 0, a.splice(+i, 1)[0]); save(); viewPrep(t); } }
+    if (b.dataset.new === "hotels") { const last = t.hotels[t.hotels.length - 1]; t.hotels.push({ ...TEMPLATES.hotels, inDate: (last && last.outDate) || t.start, outDate: t.end }); edits("hotels", t.hotels.length - 1); save(); return viewPrep(t); }
+    if (b.dataset.new) { const k = b.dataset.new; t[k].push({ ...TEMPLATES[k], ...([RIDE, FLIGHT].includes(TEMPLATES[k]) ? { date: t[k].length ? t.end : t.start, label: t[k].length ? "오는 편" : "가는 편" } : {}) }); edits(k, t[k].length - 1); save(); return viewPrep(t); }
+    if (b.dataset.rm) { const [k, i] = b.dataset.rm.split(":"); if (confirm("삭제할까요?")) { t[k].splice(+i, 1); edits(k); save(); viewPrep(t); } return; }
+    if (b.dataset.mv) { const [k, i, d] = b.dataset.mv.split(":"), a = t[k], j = +i + +d; if (j >= 0 && j < a.length) { a.splice(j, 0, a.splice(+i, 1)[0]); edits(k, j); save(); viewPrep(t); } }
   };
   headWire(t);
   setSync(document.getElementById("sync").textContent.replace("☁️ ", "") || "연결 중…");
