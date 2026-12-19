@@ -1095,7 +1095,7 @@ function viewPrep(t) {
   const listSection = (key, no, title, render) => `
     <section class="card">
       <h2><span class="no">${no}</span> <span class="t">${title}</span>
-        <button class="act small ${editing[key] ? "main" : ""}" data-edit="${key}">${editing[key] ? "✔ 편집 끝" : "✏️ 편집"}</button></h2>
+        <button class="act small ${editing[key] ? "main" : ""}" data-edit="${key}">${editing[key] ? "💾 저장" : "✏️ 편집"}</button></h2>
       ${editing[key] ? t[key].map((it, i) => `<div class="note">${key === "hotels" ? hotelEdit(it, i) : Object.keys(TEMPLATES[key]).map(k => {
           const v = it[k] ?? "", at = `data-k="${key}" data-i="${i}" data-f="${k}"`;
           const name = k === "company" ? (key === "flights" ? "항공편" : key === "trains" ? "기차명" : LABELS[k]) : LABELS[k];
