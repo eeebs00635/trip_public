@@ -1411,7 +1411,9 @@ function viewPlan(t, q) {
     const box = li.querySelector(".food");
     if (!box.hidden) { box.hidden = true; return; }
     $$(".food").forEach(b => b.hidden = true); box.hidden = false;
-    const budget = `<div class="food-top"><a class="lnk budget" href="#/trip/${t.id}/budget?add=1&from=plan&day=${encodeURIComponent(day.label)}&place=${encodeURIComponent(s.name)}">💰 가계부 작성</a></div>`;
+    const note = s.note || "", cat = /식당|카페|🍽|☕|음식|레스토랑|술집|빵집/.test(note) ? "식사" : /🏨|숙소|체크인|체크아웃/.test(note) ? "숙박"
+      : /✈|🚆|출발|도착/.test(note) ? "교통" : /쇼핑|시장|백화점|🛍/.test(note) ? "쇼핑" : "관광";   // 일정 종류로 가계부 구분 자동 선택
+    const budget = `<div class="food-top"><a class="lnk budget" href="#/trip/${t.id}/budget?add=1&from=plan&day=${encodeURIComponent(day.label)}&place=${encodeURIComponent(s.name)}&cat=${encodeURIComponent(cat)}">💰 가계부 작성</a></div>`;
     const google = `<a class="lnk" href="https://www.google.com/maps/search/restaurants/@${s.lat},${s.lng},17z" target="_blank" rel="noopener">⭐ 구글 평점순 보기</a>`;
     let list = foodSaved(foodKey(s));
     if (!list) {
@@ -1806,6 +1808,7 @@ function viewBudget(t, q) {
   $("#cur").value = localCur;
   if (q.has("day")) $("#day").value = q.get("day");
   if (q.has("place")) $("#place").value = q.get("place");
+  if (q.has("cat")) { const r = app.querySelector(`[name=cat][value="${CSS.escape(q.get("cat"))}"]`); if (r) r.checked = true; }
   if (q.has("add")) setTimeout(() => openAdd(true), 200);
 }
 
