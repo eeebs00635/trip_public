@@ -217,6 +217,7 @@
   .item .files { grid-column:2 / -1; grid-row:2; display:flex; flex-wrap:wrap; gap:6px; } .item .files a { font-size:.9rem; }
   .item .amt { white-space:nowrap; }
   .item .del { justify-self:end; }   /* 한 기록을 한 줄로: 구분 · 장소 · 금액 · 삭제 */
+  .half { display:grid; grid-template-columns:1fr 1fr; gap:10px; } .half button { padding:8px 0; }
   .showcur { margin:12px 0 8px; } .showcur label { padding:0 12px; font-size:.95rem; }
   .charts { display:grid; grid-template-columns:1fr 1fr; gap:10px; }   /* 결제자별·구분별 나란히, 범례는 도넛 아래 */
   .charts .box { padding:10px; min-width:0; }
@@ -1597,7 +1598,7 @@ function viewBudget(t, q) {
     <div class="box" id="list"></div></section>
   <section class="card"><h2><span class="no">3</span> <span class="t">집계</span></h2>
     <div class="charts"><div class="box chart"><h3>👤 결제자별</h3><div id="c-payer"></div></div><div class="box chart"><h3>🏷️ 구분별</h3><div id="c-cat"></div></div></div></section>
-  <section class="card"><div class="btns"><button class="main" id="settle-btn">➗ 1/n 계산하기</button><button id="rate-btn">💱 환율 설정</button></div>
+  <section class="card"><div class="half"><button class="main" id="settle-btn">➗ 1/n 계산</button><button class="main" id="rate-btn">💱 환율 설정</button></div>
     <div class="box" id="rate-box" hidden style="margin-top:10px"><div class="rates" id="rates"></div></div>
     <div class="box" id="settle" hidden style="margin-top:10px"></div></section>
   <div class="foot">${ART.suitcase}${stampHTML(t)}</div>`;
