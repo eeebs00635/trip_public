@@ -1122,7 +1122,7 @@ function viewPrep(t) {
     <h2><span class="no">1</span> <span class="t">출발 전 체크</span> <small id="count"></small></h2>
     <div id="chk">${t.checklist.map((c, i) => `<div class="chk"><label><input type="checkbox" data-c="${i}" ${c.done ? "checked" : ""}><span>${esc(c.text)}</span></label>
       <button class="small x" data-cx="${i}" title="삭제">✕</button></div>`).join("")}</div>
-    <form class="addrow" id="chk-add"><input id="chk-text" placeholder="준비할 것을 적고 [추가]를 누르세요"><button class="main">＋ 추가</button></form>
+    <form class="addrow" id="chk-add"><input id="chk-text" placeholder="작성 후 [추가]를 누르세요"><button class="main">＋ 추가</button></form>
   </section>
   ${listSection("flights", 2, "항공편", f => ride("✈️")(f).replace('</div>\n  <div class="route">', (f.company ? ` <a class="lnk" href="${flightSearch(f.company)}" target="_blank" rel="noopener">🔎 정보</a>` : "") + '</div>\n  <div class="route">'))}
   ${listSection("trains", 3, "기차", ride("🚆"))}
