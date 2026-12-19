@@ -1020,7 +1020,7 @@ function viewPrep(t) {
   app.innerHTML = `
   <header class="torn">
     ${stampHTML(t)}
-    <span class="dates">${esc(md(t.start))} - ${esc(md(t.end))}<br>${n}박 ${n + 1}일 · 📍 ${esc(placeName(t))}</span>
+    <span class="dates">${esc(md(t.start))} - ${esc(md(t.end))}<br>${n}박 ${n + 1}일<br>📍 ${esc(placeName(t))}</span>
     <h1>${esc(t.name)}</h1>
     <span class="script">체크리스트 ${ART.scribble}${ART.tick}</span>
     <span class="dday">${ddayOf(t)}</span>
@@ -1152,7 +1152,7 @@ function viewPlan(t, q) {
   app.innerHTML = `
   <div class="top">
     <h1><span class="brush">${esc(t.name)}</span></h1>
-    <span class="dates">${esc(md(t.start))} - ${esc(md(t.end))} · ${n}박 ${n + 1}일 · 📍 ${esc(placeName(t))}</span>
+    <span class="dates">${esc(md(t.start))} - ${esc(md(t.end))} · ${n}박 ${n + 1}일<br>📍 ${esc(placeName(t))}</span>
     <span class="script">일자별 이동 동선 ✈</span>
     ${topLinks(t, "plan")}
   </div>
