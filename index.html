@@ -166,6 +166,8 @@
   .period input { padding:7px 4px; min-width:0; }
   .note .period { grid-template-columns:1fr auto; gap:4px 8px; } .note .period b { grid-row:1; grid-column:2; } .note .period input:last-child { grid-column:1; }   /* 숙박 기간: 시작일 ~ / 끝일 */
   input[type=date]::-webkit-date-and-time-value { text-align:left; }
+  .note.pickable { position:relative; padding-left:40px; cursor:pointer; } .note.pickable:active { background:#eef0fb; }
+  .pick-note { position:absolute; left:10px; top:8px; width:20px; height:20px; margin:0; accent-color:var(--pen); pointer-events:none; }
   .close-row { display:flex; justify-content:center; margin-top:8px; }
   input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=range]), select { height:31px; padding-top:0; padding-bottom:0; line-height:29px; box-sizing:border-box; }   /* 모든 입력 칸 같은 높이 */
   body.lined .note .ef { margin-bottom:4px; line-height:1.3; }
@@ -1151,9 +1153,9 @@ function viewPrep(t) {
   const n = nightsOf(t);
   const listSection = (key, no, title, render) => `
     <section class="card">
-      <h2><span class="no">${no}</span> <span class="t">${title}</span></h2>
-      ${t[key].map((it, i) => !editing[key + ":" + i]       // 보기: 각 항목에 [✏️ 수정] / 수정 중: 입력 칸 + [💾 저장]
-        ? render(it).replace(/<\/div>\s*$/, `<div class="btns" style="justify-content:flex-end"><button class="small" data-edit="${key}:${i}">✏️ 수정</button></div></div>`)
+      <h2><span class="no">${no}</span> <span class="t">${title}</span>${t[key].length ? `<button class="act small ${editing["sel:" + key] ? "main" : ""}" data-sel="${key}">${editing["sel:" + key] ? "✔ 완료" : "✏️ 수정"}</button>` : ""}</h2>
+      ${t[key].map((it, i) => !editing[key + ":" + i]       // 보기 / [✏️ 수정]을 누르면 ☐ 체크 → 고를 항목을 누르면 입력 칸 + [💾 저장]
+        ? (editing["sel:" + key] ? render(it).replace('<div class="note">', `<div class="note pickable" data-pick="${key}:${i}"><input type="checkbox" class="pick-note" tabindex="-1">`) : render(it))
         : `<div class="note">${key === "hotels" ? hotelEdit(it, i) : Object.keys(TEMPLATES[key]).map(k => {
           const v = it[k] ?? "", at = `data-k="${key}" data-i="${i}" data-f="${k}"`;
           const name = k === "company" ? (key === "flights" ? "항공편" : key === "trains" ? "기차명" : LABELS[k]) : LABELS[k];
@@ -1199,6 +1201,10 @@ function viewPrep(t) {
   app.onchange = e => { const d = e.target.dataset; if (d.k === "hotels" && d.f === "name" && e.target.value.trim()) hotelFind(t, +d.i);
     if ((d.k === "flights" || d.k === "trains") && (d.f === "from" || d.f === "to") && e.target.value.trim()) spotFind(t, d.k, +d.i, d.f, true); };
   app.onclick = e => {
+    const pk = e.target.closest("[data-pick]");
+    if (pk && !e.target.closest("a")) {               // 수정할 항목 고르기 → 그 항목 입력 칸 열기
+      const [k, i] = pk.dataset.pick.split(":"); viewPrep.editing = { ...editing, ["sel:" + k]: false, [k + ":" + i]: true }; return viewPrep(t);
+    }
     const b = e.target.closest("button"); if (!b) return;
     if (b.dataset.fsearch) {
       const no = t.flights[b.dataset.fsearch].company.trim();
@@ -1221,6 +1227,7 @@ function viewPrep(t) {
     }
     const edits = (k, i) => { const e = Object.fromEntries(Object.entries(editing).filter(([x]) => !x.startsWith(k + ":"))); if (i != null) e[k + ":" + i] = true; viewPrep.editing = e; };
     if (b.dataset.edit) { viewPrep.editing = { ...editing, [b.dataset.edit]: !editing[b.dataset.edit] }; return viewPrep(t); }
+    if (b.dataset.sel) { viewPrep.editing = { ...editing, ["sel:" + b.dataset.sel]: !editing["sel:" + b.dataset.sel] }; return viewPrep(t); }
     if (b.dataset.new === "hotels") { const last = t.hotels[t.hotels.length - 1]; t.hotels.push({ ...TEMPLATES.hotels, inDate: (last && last.outDate) || t.start, outDate: t.end }); edits("hotels", t.hotels.length - 1); save(); return viewPrep(t); }
     if (b.dataset.new) { const k = b.dataset.new; t[k].push({ ...TEMPLATES[k], ...([RIDE, FLIGHT].includes(TEMPLATES[k]) ? { date: t[k].length ? t.end : t.start, label: t[k].length ? "오는 편" : "가는 편" } : {}) }); edits(k, t[k].length - 1); save(); return viewPrep(t); }
     if (b.dataset.rm) { const [k, i] = b.dataset.rm.split(":"); if (confirm("삭제할까요?")) { t[k].splice(+i, 1); edits(k); save(); viewPrep(t); } return; }
