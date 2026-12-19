@@ -177,7 +177,9 @@
   .food { position:relative; z-index:1; grid-column:1 / -1; margin-top:8px; padding:10px; border-radius:10px; background:#fff; border:1.8px dashed #b8c1ee; cursor:default; font-size:1rem; }
   .food-top { margin-bottom:8px; padding-bottom:8px; border-bottom:1.5px dashed var(--pen-l); }
   .food-h { display:flex; flex-wrap:wrap; align-items:center; gap:6px; font-family:"Do Hyeon",sans-serif; color:var(--pen-d); margin-bottom:6px; }
-  .food-i { display:flex; justify-content:space-between; gap:8px; padding:6px 2px; border-top:1.5px dashed var(--pen-l); color:inherit; text-decoration:none; }
+  .food-i { display:flex; align-items:center; gap:8px; padding:6px 2px; border-top:1.5px dashed var(--pen-l); }
+  .food-go { flex:1; min-width:0; color:inherit; text-decoration:none; } .food-go b { display:block; }
+  .food-i button { flex:none; }
   .food-i small { display:block; color:var(--sub); } .food-i small::before { content:""; }
   .food-i .dist { flex:none; align-self:center; background:var(--pen-l); color:var(--pen-d); font-weight:700; font-size:.85rem; padding:0 8px; border-radius:999px; }
   .pin { background:var(--pen); color:#fff; border:2px solid #fff; border-radius:50%; display:grid; place-items:center; font-size:11px; font-weight:700; box-shadow:0 1px 4px #0005; }
@@ -1244,6 +1246,16 @@ function viewPlan(t, q) {
   /* 일정 목록 클릭: 지도 이동 + 맛집 + 가계부 작성 */
   $("#list").onclick = e => {
     if (st.editing) return editClick(e);
+    const add = e.target.closest("[data-addfood]");
+    if (add) {                                     // 🍽️ 맛집을 이 일정 바로 다음에 추가
+      const box = add.closest(".food"), f = box.foods[+add.dataset.addfood], day = box.day, at = day.stops.indexOf(box.stop) + 1;
+      const [h, mi] = String(box.stop.time).split(":").map(Number), time = isFinite(h) && isFinite(mi) && box.stop.time.length === 5 ? `${String(Math.min(23, h + 1)).padStart(2, "0")}:${String(mi).padStart(2, "0")}` : ":";
+      day.stops.splice(at, 0, { time, name: f.name, lat: +f.lat, lng: +f.lng, mode: f.d < 1500 ? "walk" : "bus", note: `${f.kind}${f.cuisine ? " · " + f.cuisine : ""}` });
+      save(); draw();
+      const k = markers.findIndex(m => m.stop === day.stops[at]), nli = $(`li[data-k="${k}"]`);   // 새로 넣은 곳을 눈에 띄게
+      if (nli) { nli.classList.add("now"); nli.scrollIntoView({ behavior: "smooth", block: "center" }); }
+      return;
+    }
     const li = e.target.closest("li"); if (!li || e.target.closest("a") || e.target.closest(".food")) return;
     const m = markers[li.dataset.k]; map.flyTo(m.getLatLng(), 15); m.openPopup();
     $$("li").forEach(x => x.classList.toggle("now", x === li));
@@ -1262,10 +1274,12 @@ function viewPlan(t, q) {
       if (box.hidden) return;
     }
     box.innerHTML = budget + `<div class="food-h">🍽️ 600m 안 맛집 ${list.length}곳 ${google}</div>` +
-      (list.length ? list.map(f => `<a class="food-i" href="https://www.google.com/maps/search/${encodeURIComponent(f.name)}/@${f.lat},${f.lng},18z" target="_blank" rel="noopener">` +
-        `<span><b>${esc(f.name)}</b><small>${f.kind}${f.cuisine ? " · " + esc(f.cuisine) : ""}</small></span><span class="dist">${f.d}m</span></a>`).join("")
+      (list.length ? list.map((f, i) => `<div class="food-i"><a class="food-go" href="https://www.google.com/maps/search/${encodeURIComponent(f.name)}/@${f.lat},${f.lng},18z" target="_blank" rel="noopener">` +
+        `<b>${esc(f.name)}</b><small>${f.kind}${f.cuisine ? " · " + esc(f.cuisine) : ""}</small></a><span class="dist">${f.d}m</span>` +
+        (day.stops.some(x => x.name === f.name) ? `<button class="small" disabled>✅ 일정에 있음</button>` : `<button class="small" data-addfood="${i}">＋ 추가</button>`) + `</div>`).join("")
         : `<p class="hint">주변에 등록된 가게가 없어요.</p>`) +
-      `<p class="hint">※ 오픈스트리트맵 자료라 평점은 없어요. 가게를 누르면 구글 지도에서 평점·리뷰를 볼 수 있어요.</p>`;
+      `<p class="hint">※ 오픈스트리트맵 자료라 평점은 없어요. 가게를 누르면 구글 지도에서 평점·리뷰를 볼 수 있어요. [＋ 추가]를 누르면 이 일정 바로 다음에 들어가요.</p>`;
+    box.foods = list; box.stop = s; box.day = day;
   }
 
   /* ✏️ 일정 편집 (고치는 즉시 이 기기에 저장) */
