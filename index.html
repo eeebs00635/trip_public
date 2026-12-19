@@ -146,6 +146,7 @@
   .tabs, .controls, .legend { display:flex; flex-wrap:wrap; gap:6px; justify-content:center; margin:10px 0; }
   #map { height:32vh; min-height:200px; border:2px solid var(--pen); border-radius:10px; box-shadow:4px 4px 0 var(--pen-l); }
   .legend span { font-size:.95rem; color:var(--sub); display:flex; align-items:center; gap:4px; }
+  .legend .br { flex-basis:100%; height:0; }   /* 택시·렌트카·비행기는 다음 줄 */
   .legend i { width:18px; height:4px; border-radius:2px; display:inline-block; }
   .sheet { margin:44px 0 50px; padding:22px 18px 26px; background:linear-gradient(180deg,#eae8e2 0,#fbfbf8 20px,#fbfbf8 calc(100% - 24px),#eae8e2 100%); }
   .sheet::before, .sheet::after { content:""; position:absolute; left:0; right:0; height:36px; pointer-events:none; background-size:100% 100%; }
@@ -1160,7 +1161,7 @@ function viewPlan(t, q) {
   <section class="card"><h2><span class="no">2</span> <span class="t">동선 지도</span></h2>${ART.bus}
     <div id="map"></div>
     <div class="controls"><button class="dark" id="edit">✏️ 일정 편집</button><button class="main" id="recommend">✨ 추천 일정</button></div>
-    <div class="legend">${Object.values(MODES).map(m => `<span><i style="background:${m.color}"></i>${m.name}</span>`).join("")}</div>
+    <div class="legend">${Object.values(MODES).map((m, i) => (i === 4 ? `<span class="br"></span>` : "") + `<span><i style="background:${m.color}"></i>${m.name}</span>`).join("")}</div>
   </section>
   <section class="card sheet"><h2><span class="no">3</span> <span class="t">일정</span></h2>${ART.camera}
     <div id="list"></div><span class="sheet-ticket">${ART.ticket}</span></section>
