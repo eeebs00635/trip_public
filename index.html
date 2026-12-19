@@ -1614,7 +1614,7 @@ function viewBudget(t, q) {
   </section>
   <section class="card"><h2><span class="no">2</span> <span class="t">사용 내역</span></h2>
     <div class="tabs" id="tabs" style="justify-content:flex-start"></div>
-    <div class="box"><div class="chips showcur" id="showcur">${[...new Set([localCur, "KRW"])].map(c => `<label><input type="radio" name="showcur" value="${c}" ${c === showCur ? "checked" : ""}>${c === "KRW" ? "₩ 원화로 보기" : `${c}로 보기`}</label>`).join("")}</div><div id="list"></div></div></section>
+    <div class="box"><div class="chips showcur" id="showcur">${[...new Set([localCur, "KRW"])].map(c => `<label><input type="radio" name="showcur" value="${c}" ${c === showCur ? "checked" : ""}>${`${c}로 보기`}</label>`).join("")}</div><div id="list"></div></div></section>
   <section class="card"><h2><span class="no">3</span> <span class="t">집계</span></h2>
     <div class="charts"><div class="box chart"><h3>👤 결제자별</h3><div id="c-payer"></div></div><div class="box chart"><h3>🏷️ 구분별</h3><div id="c-cat"></div></div></div></section>
   <section class="card"><div class="half"><button class="main" id="settle-btn">➗ 1/n 계산</button><button class="main" id="rate-btn">💱 환율 설정</button></div>
