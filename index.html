@@ -927,7 +927,7 @@ addEventListener("hashchange", route);
    ===================================================================== */
 const tripCards = () => trips.length ? [...trips].sort((a, b) => a.start.localeCompare(b.start)).map(t => `
       <a class="trip" href="#/trip/${t.id}"><b>${esc(t.name)}</b><span class="dd">${ddayOf(t)}</span>
-        <small>📍 ${esc(placeName(t))} · ${esc(md(t.start))} - ${esc(md(t.end))} (${nightsOf(t)}박 ${nightsOf(t) + 1}일)</small></a>`).join("")
+        <small>📍 ${esc(placeName(t))} · ${esc(md(t.start))} - ${esc(md(t.end))}<br>${nightsOf(t)}박 ${nightsOf(t) + 1}일</small></a>`).join("")
   : `<div class="box empty">아직 여행이 없어요. 아래에서 새 여행을 만들어 보세요.</div>`;
 function viewHome() {
   document.title = "나의 여행 노트";
