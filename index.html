@@ -34,11 +34,29 @@
   body.lined .foot { margin-left:52px; }
   body.lined #count { flex-basis:auto; margin-left:auto; font-size:1.5rem; }
   body.lined .card > h2:has(#count) { padding-right:0; }
-  /* 체크리스트 글자를 배경 가로줄 위에 맞춤: 한 줄 = 36px (배경 줄 간격과 같게) */
-  body.lined .chk { gap:10px; align-items:flex-start; }
-  body.lined .chk span { position:relative; top:5px; }
-  body.lined .chk input[type=checkbox] { margin-top:10px; }
-  body.lined .chk .x { width:30px; height:30px; min-height:0; padding:0; margin:3px 0; line-height:1; font-size:.85rem; }
+  /* 준비 페이지: 모든 글줄을 배경 가로줄(36px)에 맞춤 — 한 줄 = 36px 칸, 배경 줄은 alignLines()가 칸 아래쪽에 맞춰 옮김 */
+  .torn.prep { padding:18px 22px 26px; margin-bottom:12px; }
+  .torn.prep .dates { padding-right:0; margin-top:4px; white-space:nowrap; font-size:.92rem; }
+  .torn.prep h1 { margin:0; }
+  .torn.prep .stamp { top:6px; right:8px; transform:rotate(4deg) scale(.78); transform-origin:top right; }
+  .torn.prep h1 { padding-right:110px; } .torn.prep .dday { margin-left:24px; }
+  body.lined .links { margin-bottom:36px; }
+  body.lined .lk .link { margin:3px 0; height:30px; line-height:26px; box-sizing:border-box; }
+  body.lined .card { margin-bottom:36px; line-height:36px; }
+  body.lined .card > h2 { height:36px; min-height:0; margin:0; padding-top:0; padding-bottom:0; flex-wrap:nowrap; line-height:36px; overflow:visible; }
+  body.lined .card > h2 .act { line-height:24px; }
+  body.lined .chk { gap:10px; align-items:center; min-height:36px; line-height:36px; }
+  body.lined .chk label { align-items:center; }
+  body.lined .chk input[type=checkbox] { margin:0; }
+  body.lined .chk .x { width:30px; height:30px; min-height:0; padding:0; margin:0; line-height:1; font-size:.85rem; }
+  body.lined .addrow { margin-top:0; height:36px; align-items:center; }
+  body.lined .addrow input, body.lined .addrow button { height:32px; padding-top:0; padding-bottom:0; line-height:28px; box-sizing:border-box; }
+  body.lined .empty { padding:0; line-height:36px; }
+  body.lined .note { margin:0 0 36px; padding:0 12px; border:0; outline:1.8px dashed #b8c1ee; outline-offset:-1px; border-radius:10px; line-height:36px; }
+  body.lined .note .tag, body.lined .note .hint, body.lined dt, body.lined dd { line-height:36px; }
+  body.lined .route { line-height:36px; gap:0 8px; } body.lined .route span { line-height:36px; } body.lined .route small { line-height:36px; }
+  body.lined .lnk { line-height:22px; margin:0; vertical-align:middle; }
+  body.lined .card.btns .link { margin:3px 0; height:30px; line-height:26px; box-sizing:border-box; }
   a { color:var(--pen); }
 
   /* 제목: 붓 칠 형광펜 */
@@ -66,6 +84,7 @@
   .stamp b { display:block; font-weight:400; font-size:.85rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .stamp span { display:block; font-size:.66rem; letter-spacing:2px; } .stamp small { display:block; font-size:.62rem; }
   .torn .doodle-plane { position:absolute; right:22px; bottom:40px; width:110px; height:56px; opacity:.8; }
+  .torn:has(.crew) .doodle-plane { bottom:92px; }   /* 참여자 줄이 생긴 만큼 위로: 여행 중 옆에 */
   .links { margin:0 14px 18px; }
   .lk { display:grid; width:max-content; max-width:100%; } .lk .link { width:auto; }
 
@@ -219,7 +238,7 @@
   .item .amt { white-space:nowrap; }
   .item .del { justify-self:end; }   /* 한 기록을 한 줄로: 구분 · 장소 · 금액 · 삭제 */
   .half { display:grid; grid-template-columns:1fr 1fr; gap:10px; } .half button { padding:8px 0; }
-  .showcur { margin:12px 0 8px; } .showcur label { padding:0 12px; font-size:.95rem; }
+  .showcur { justify-content:center; margin:0 0 10px; } .showcur label { padding:0 12px; font-size:.95rem; }
   .charts { display:grid; grid-template-columns:1fr 1fr; gap:10px; }   /* 결제자별·구분별 나란히, 범례는 도넛 아래 */
   .charts .box { padding:10px; min-width:0; }
   .chart h3 { margin:0 0 8px; font-family:"Do Hyeon",sans-serif; font-weight:400; font-size:1.2rem; }
@@ -1022,8 +1041,8 @@ function timeMask(el) {
 }
 // 배경 가로줄(36px 간격)을 체크리스트 첫 줄 위치에 맞춰 옮김
 function alignLines() {
-  const r = document.body.classList.contains("lined") && $(".chk, #chk");
-  document.body.style.backgroundPositionY = r ? `${Math.round(r.getBoundingClientRect().top + scrollY) % 36}px` : "";
+  const r = document.body.classList.contains("lined") && $(".links");      // 첫 칸 위에서 30px 아래에 줄이 오게
+  document.body.style.backgroundPositionY = r ? `${((Math.round(r.getBoundingClientRect().top + scrollY) - 6) % 36 + 36) % 36}px` : "";
 }
 addEventListener("resize", alignLines); document.fonts && document.fonts.ready.then(alignLines);
 function viewPrep(t) {
@@ -1051,10 +1070,10 @@ function viewPrep(t) {
         : (t[key].length ? t[key].map(render).join("") : `<div class="empty">아직 없어요. [✏️ 편집]을 눌러 추가하세요.</div>`)}
     </section>`;
   app.innerHTML = `
-  <header class="torn">
+  <header class="torn prep">
     ${stampHTML(t)}
-    <span class="dates">${esc(md(t.start))} - ${esc(md(t.end))}<br>${n}박 ${n + 1}일<br>📍 ${esc(placeName(t))}</span>
     <h1>${esc(t.name)}</h1>
+    <span class="dates">${esc(md(t.start))} - ${esc(md(t.end))} (${n}박 ${n + 1}일) · 📍 ${esc(placeName(t))}</span>
     <span class="script">체크리스트 ${ART.scribble}${ART.tick}</span>
     <span class="dday">${ddayOf(t)}</span>
     ${ART.plane}
@@ -1595,8 +1614,7 @@ function viewBudget(t, q) {
   </section>
   <section class="card"><h2><span class="no">2</span> <span class="t">사용 내역</span></h2>
     <div class="tabs" id="tabs" style="justify-content:flex-start"></div>
-    <div class="chips showcur" id="showcur">${[...new Set([localCur, "KRW"])].map(c => `<label><input type="radio" name="showcur" value="${c}" ${c === showCur ? "checked" : ""}>${c === "KRW" ? "₩ 원화로 보기" : `${c}로 보기`}</label>`).join("")}</div>
-    <div class="box" id="list"></div></section>
+    <div class="box"><div class="chips showcur" id="showcur">${[...new Set([localCur, "KRW"])].map(c => `<label><input type="radio" name="showcur" value="${c}" ${c === showCur ? "checked" : ""}>${`${c}로 보기`}</label>`).join("")}</div><div id="list"></div></div></section>
   <section class="card"><h2><span class="no">3</span> <span class="t">집계</span></h2>
     <div class="charts"><div class="box chart"><h3>👤 결제자별</h3><div id="c-payer"></div></div><div class="box chart"><h3>🏷️ 구분별</h3><div id="c-cat"></div></div></div></section>
   <section class="card"><div class="half"><button class="main" id="settle-btn">➗ 1/n 계산</button><button class="main" id="rate-btn">💱 환율 설정</button></div>
