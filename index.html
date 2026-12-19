@@ -455,7 +455,7 @@ function newTrip({ name, dest, city, start, end, withChecklist }) {
   const t = { id: uid(), name, dest, city, start, end, created: Date.now(), center: null,
     checklist: withChecklist ? DEFAULT_CHECKLIST.map(text => ({ text, done: false })) : [],
     flights: [], trains: [], hotels: [], days: [],
-    budget: { base: "KRW", rates: { ...DEFAULT_RATES }, payers: ["나"], items: [] } };
+    budget: { base: "KRW", rates: { ...DEFAULT_RATES }, payers: [myName() || "나"], items: [] } };   // 결제자는 내 이름부터
   t.days = makeDays(t);
   return t;
 }
@@ -760,6 +760,17 @@ function shareLink(t) {
 }
 const newCode = () => [...crypto.getRandomValues(new Uint8Array(18))].map(b => "abcdefghijklmnopqrstuvwxyz0123456789"[b % 36]).join("");
 const memberOf = name => ({ name: (name || "").trim().slice(0, 20) || "일행", joined: { ".sv": "timestamp" } });
+function addPayers(t, names) {                    // 일행 이름을 가계부 결제자에 추가 (처음의 "나"는 기록이 없으면 내 이름으로 바꿈)
+  const P = t.budget.payers; let changed = false;
+  const me = myName();
+  if (me && P.includes("나") && !P.includes(me) && !t.budget.items.some(it => it.payer === "나")) { P[P.indexOf("나")] = me; changed = true; }
+  for (const n of names) if (n && !P.includes(n)) { P.push(n); changed = true; }
+  return changed;
+}
+async function syncPayers(t) {                    // 참여자 목록과 결제자 맞추기
+  try { const m = await db(`trips/${t.id}/members`); if (addPayers(t, Object.values(m || {}).map(x => x.name))) { save(); return true; } } catch (e) {}
+  return false;
+}
 async function membersUI(t) {                     // 준비 페이지 ⑥: 참여자 목록 (👑 = 만든 사람)
   const box = $("#members"); if (!box || !auth) return;
   try {
@@ -790,7 +801,8 @@ async function viewJoin(code) {
     }
     catch (e) { $("#join-msg").textContent = e.message === "권한이 없어요" ? "공유가 끝났거나 지워진 여행이에요." : "⚠️ 서버에 연결하지 못했어요. 잠시 뒤 다시 눌러 주세요."; return; }
     if (!data) { $("#join-msg").textContent = "공유가 끝났거나 지워진 여행이에요."; return; }
-    trips.push(tripFromRaw(code, data)); saveLocal(); location.hash = `#/trip/${code}`;
+    const t = tripFromRaw(code, data); addPayers(t, [name]);       // 참여하면 가계부 결제자에 내 이름 추가 (열 때 서버에 올라감)
+    trips.push(t); saveLocal(); location.hash = `#/trip/${code}`;
   };
 }
 
@@ -1593,6 +1605,7 @@ function viewBudget(t, q) {
     }
   };
   rerender = () => { payersUI(); render(); };
+  syncPayers(t).then(ch => { if (ch && rerender) rerender(); });   // 초대받아 들어온 일행을 결제자에 자동 추가
   payersUI(); render();
   $("#cur").value = localCur;
   if (q.has("day")) $("#day").value = q.get("day");
