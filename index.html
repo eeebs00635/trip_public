@@ -1041,7 +1041,20 @@ const hotelView = h => {
     ${h.address || h.name ? `<dt>주소</dt><dd>${esc(h.address)} <a class="lnk" href="${hotelMap(h)}" target="_blank" rel="noopener">🗺️ 지도</a></dd>` : ""}</dl>
     ${h.note ? `<div class="hint">📝 ${esc(h.note)}</div>` : ""}</div>`;
 };
-const hotelResults = {};
+const hotelResults = {}, spotResults = {};
+// ✈️🚆 출발지·도착지 📍 찾기 (숙소 찾기와 같은 방식)
+async function spotFind(t, key, i, f) {
+  const o = t[key][i], id = `${key}-${i}-${f}`, box = app.querySelector("#pres-" + id); if (!box) return;
+  const q = placeLabel(o[f], key === "flights" ? "f" : "r");
+  if (!q) { box.textContent = "이름을 먼저 적어 주세요."; return; }
+  box.textContent = "지도에서 찾는 중…";
+  try {
+    let r = await geocode(q); if (!r.length) r = await geocode(o[f].trim()); if (!r.length) r = await geocode(o[f].trim() + " " + placeQuery(t));
+    spotResults[id] = r;
+    box.innerHTML = r.length ? r.map((p, n) => `<button type="button" data-ppick="${key}:${i}:${f}:${n}">📍 ${esc(p.display_name.split(",")[0])} <small>${esc(p.display_name.split(",").slice(1).join(",").trim())}</small></button>`).join("")
+      : "못 찾았어요. 영어·현지어 이름(예: Narita Airport)으로 바꿔 보세요.";
+  } catch (e) { box.textContent = "지금 지도 검색 서버에 연결이 안 돼요. 잠시 뒤 [📍 찾기]를 눌러 주세요."; }
+}
 async function hotelFind(t, i) {
   const h = t.hotels[i], box = app.querySelector("#hres-" + i); if (!box) return;
   if (!h.name.trim()) { box.textContent = "숙소명을 먼저 적어 주세요."; return; }
@@ -1089,6 +1102,8 @@ function viewPrep(t) {
           const input = k === "label" && key !== "hotels" ? `<select ${at}>${["가는 편", "오는 편"].map(o => `<option ${o === v ? "selected" : ""}>${o}</option>`).join("")}</select>`
             : k === "date" ? `<input type="date" ${at} value="${esc(v)}">`
             : /Time$/.test(k) ? `<input ${at} data-time inputmode="numeric" maxlength="5" placeholder="00:00" value="${esc(v || ":")}">`
+            : (k === "from" || k === "to") ? `<div class="hrow"><input ${at} value="${esc(v)}" placeholder="${key === "flights" ? "예: 인천공항" : "예: 도쿄역"}"><button type="button" class="small" data-pfind="${key}:${i}:${k}">📍 찾기</button></div>
+                <div class="ed-results" id="pres-${key}-${i}-${k}">${spotAt(it, k) ? "✅ 지도 위치가 설정됐어요." : ""}</div>`
             : key === "flights" && k === "company" ? `<div class="hrow"><input ${at} value="${esc(v)}" placeholder="예: KE703"><button type="button" class="small" data-fsearch="${i}">🔎 정보 보기</button></div>`
             : `<input ${at} value="${esc(v)}">`;
           return `<label class="ef"><span>${name}</span>${input}</label>`; }).join("")}
@@ -1120,9 +1135,11 @@ function viewPrep(t) {
   alignLines();
   app.oninput = e => { const d = e.target.dataset; if ("time" in d) timeMask(e.target); if (d.k) { const o = t[d.k][d.i]; o[d.f] = e.target.type === "checkbox" ? e.target.checked : e.target.value;
     if (d.k === "hotels" && (d.f === "name" || d.f === "address")) { o.lat = ""; o.lng = ""; }
+    if ((d.k === "flights" || d.k === "trains") && (d.f === "from" || d.f === "to")) { o[d.f + "Lat"] = ""; o[d.f + "Lng"] = ""; }
     if (d.f === "inDate" || d.f === "outDate") { const ps = e.target.parentElement.querySelectorAll("input"); ps.forEach(x => x.classList.toggle("bad", !!(o.inDate && o.outDate && o.outDate < o.inDate))); }
     save(); } };
-  app.onchange = e => { const d = e.target.dataset; if (d.k === "hotels" && d.f === "name" && e.target.value.trim()) hotelFind(t, +d.i); };
+  app.onchange = e => { const d = e.target.dataset; if (d.k === "hotels" && d.f === "name" && e.target.value.trim()) hotelFind(t, +d.i);
+    if ((d.k === "flights" || d.k === "trains") && (d.f === "from" || d.f === "to") && e.target.value.trim()) spotFind(t, d.k, +d.i, d.f); };
   app.onclick = e => {
     const b = e.target.closest("button"); if (!b) return;
     if (b.dataset.fsearch) {
@@ -1131,6 +1148,12 @@ function viewPrep(t) {
       return window.open(flightSearch(no), "_blank");
     }
     if (b.dataset.hfind) return hotelFind(t, +b.dataset.hfind);
+    if (b.dataset.pfind) { const [k, i, f] = b.dataset.pfind.split(":"); return spotFind(t, k, +i, f); }
+    if (b.dataset.ppick) {                          // 찾은 곳 중 하나 고르기 → 일정에 이 위치로 들어감
+      const [k, i, f, n] = b.dataset.ppick.split(":"), p = spotResults[`${k}-${i}-${f}`][+n], o = t[k][+i];
+      o[f + "Lat"] = +p.lat; o[f + "Lng"] = +p.lon; save();
+      b.parentElement.textContent = "✅ 지도 위치: " + p.display_name.split(",")[0]; return;
+    }
     if (b.dataset.hmap) return window.open(hotelMap(t.hotels[b.dataset.hmap]), "_blank");
     if (b.dataset.hpick) {
       const [i, k] = b.dataset.hpick.split(":").map(Number), p = hotelResults[i][k], h = t.hotels[i];
@@ -1221,16 +1244,19 @@ const okStop = s => typeof s.lat === "number" && typeof s.lng === "number" && is
    - 자동으로 넣은 일정에는 auto 표시(내용으로 만든 이름)를 붙여 둠: 준비 내용이 바뀌면 옛것은 빼고 새것을 넣음
    - 일정에서 직접 지운 자동 일정은 그날 skip에 적어 두고 다시 넣지 않음 */
 const goodTime = v => /^\d\d:\d\d$/.test(v || "");
+// 출발지·도착지 이름 → 지도 검색용 이름 (인천 → 인천 공항, 도쿄 → 도쿄역)
+const placeLabel = (v, kind) => { v = (v || "").trim(); if (!v) return "";
+  if (kind === "f") return /^[A-Za-z]{3}$/.test(v) ? v.toUpperCase() + " 공항" : /공항|airport/i.test(v) ? v : v + " 공항";
+  return /역$|station/i.test(v) ? v : v + "역"; };
+const spotAt = (f, k) => f[k + "Lat"] !== "" && f[k + "Lat"] != null ? { lat: +f[k + "Lat"], lng: +f[k + "Lng"] } : null;   // 📍 찾기로 고른 위치
 function autoWanted(t) {
   const out = [], day = date => { const i = date ? Math.round((parseISO(date) - parseISO(t.start)) / 864e5) : -1; return t.days[i] ? i : -1; };
-  const named = (v, kind) => { v = v.trim(); if (!v) return "";
-    if (kind === "f") return /^[A-Za-z]{3}$/.test(v) ? v.toUpperCase() + " 공항" : /공항|airport/i.test(v) ? v : v + " 공항";
-    return /역$|station/i.test(v) ? v : v + "역"; };
+  const named = placeLabel;
   [["f", t.flights, "✈️", "plane"], ["r", t.trains, "🚆", "train"]].forEach(([kind, list, icon, mode]) => (list || []).forEach(f => {
     const d = day(f.date), id = [kind, f.date, f.company, f.from, f.fromTime, f.to, f.toTime].join("|"), no = (f.company || "").trim();
     if (d < 0) return;
-    if (named(f.from, kind)) out.push({ d, key: id + "|출발", end: false, stop: { time: f.fromTime || ":", name: named(f.from, kind), mode: "", note: `${icon} ${no} 출발 (${f.label})`.replace("  ", " ") } });
-    if (named(f.to, kind)) out.push({ d, key: id + "|도착", end: false, stop: { time: f.toTime || ":", name: named(f.to, kind), mode, note: `${icon} ${no} 도착`.replace("  ", " ") } });
+    if (named(f.from, kind)) out.push({ d, key: id + "|출발|" + (f.fromLat || ""), end: false, at: spotAt(f, "from"), stop: { time: f.fromTime || ":", name: named(f.from, kind), mode: "", note: `${icon} ${no} 출발 (${f.label})`.replace("  ", " ") } });
+    if (named(f.to, kind)) out.push({ d, key: id + "|도착|" + (f.toLat || ""), end: false, at: spotAt(f, "to"), stop: { time: f.toTime || ":", name: named(f.to, kind), mode, note: `${icon} ${no} 도착`.replace("  ", " ") } });
   }));
   (t.hotels || []).forEach(h => {
     if (!h.name || !h.name.trim()) return;
