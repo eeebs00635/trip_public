@@ -157,7 +157,9 @@
   .sheet:has(.sheet-ticket) { padding-bottom:70px; }
   .sheet .sheet-ticket .doodle { top:auto; bottom:6px; right:22px; transform:rotate(-6deg); }
   .day-h { display:flex; align-items:baseline; gap:8px; margin:16px 0 4px; }
-  .day-h b { font-family:"Nanum Pen Script",cursive; font-weight:400; font-size:2rem; color:#8e99e3; line-height:1; }
+  .day-h { align-items:center; }
+  .day-h b { display:inline-block; padding:2px 14px; border:2px solid var(--pen); border-radius:12px 16px 12px 14px; background:#fff;   /* 위 날짜 선택 버튼과 같은 동그란 상자 */
+             font-family:"Gaegu",sans-serif; font-weight:700; font-size:1rem; color:var(--pen-d); line-height:1.5; }
   .day-h span { font-weight:700; color:var(--sub); }
   ol { list-style:none; padding:0; margin:0; }
   li { position:relative; display:grid; grid-template-columns:52px 24px 1fr; gap:0 8px; align-items:start; padding:6px 4px; border-radius:10px; cursor:pointer; }
