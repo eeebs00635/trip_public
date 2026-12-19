@@ -1046,6 +1046,12 @@ function tripHead(t, here, script) {
   ${here === "prep" ? `<div class="card crew"><span id="members"></span><button class="kakao" id="share-send">💬 카카오톡 초대</button></div>` : ""}`;
 }
 const headWire = t => { $("#share-send").onclick = () => shareLink(t); membersUI(t); };
+// Day 단추 한 줄 아래 얇은 스크롤 막대 (아이폰은 기본 막대가 안 보여서 직접 그림) — 일정·가계부 같이 씀
+function tabBar() {
+  const T = $("#tabs"), bar = $("#tbar"); if (!T || !bar) return;
+  const r = T.clientWidth / T.scrollWidth; bar.hidden = r >= 0.999; if (bar.hidden) return;
+  const th = bar.firstElementChild; th.style.width = r * 100 + "%"; th.style.left = T.scrollLeft / T.scrollWidth * 100 + "%";
+}
 const stampHTML = t => `<div class="stamp"><b>${esc((t.city || t.dest || "").toUpperCase())}</b><span>✈ TRAVEL ✈</span><small>${esc(t.start.replace(/-/g, "."))}</small></div>`;
 
 const tm = v => v === ":" ? "" : v || "";
@@ -1391,11 +1397,7 @@ function viewPlan(t, q) {
     const on = $("#tabs .on"); if (on) $("#tabs").scrollLeft = on.offsetLeft - $("#tabs").clientWidth / 2 + on.offsetWidth / 2;   // 고른 날이 보이게
     tbar();
   }
-  function tbar() {                                  // Day 단추 아래 얇은 스크롤 막대 (아이폰은 기본 막대가 안 보여서 직접 그림)
-    const T = $("#tabs"), bar = $("#tbar"), r = T.clientWidth / T.scrollWidth;
-    bar.hidden = r >= 0.999; if (bar.hidden) return;
-    const th = bar.firstElementChild; th.style.width = r * 100 + "%"; th.style.left = T.scrollLeft / T.scrollWidth * 100 + "%";
-  }
+  const tbar = () => tabBar();
   $("#tabs").onscroll = tbar;
   function draw(mapOnly) {
     layer.clearLayers(); segs = []; markers = [];
@@ -1695,9 +1697,11 @@ function viewBudget(t, q) {
     return money(r < 50 ? Math.round(v) : Math.round(v * 100) / 100, showCur); };
   app.innerHTML = `
   ${tripHead(t, "budget", `우리가 쓴 돈 기록 💰${ART.scribble}`)}
-  <section class="card" id="add" style="margin-top:30px">
-    <h2><span class="no">1</span> <span class="t">금액 추가</span></h2>${ART.coins}
-    <button class="main" id="open-add">➕ 금액 추가</button>
+  <section class="card" id="add" style="margin-top:30px"><h2><span class="no">1</span> <span class="t">사용 내역</span></h2>${ART.coins}
+    <div class="tabs one" id="tabs"></div><div class="tbar" id="tbar"><i></i></div>
+    <div class="btn3 ctl"><button class="main" id="open-add">➕ 금액 추가</button><button class="main" id="settle-btn">➗ 1/n 계산</button><button class="main" id="rate-btn">💱 환율 설정</button></div>
+    <div class="box" id="rate-box" hidden style="margin-top:10px"><div class="rates" id="rates"></div></div>
+    <div class="box" id="settle" hidden style="margin-top:10px"></div>
     <form class="box f" id="form" hidden>
       <label>구분</label><div class="chips">${Object.entries(CATS).map(([c, i], k) => `<label><input type="radio" name="cat" value="${c}" ${k ? "" : "checked"}>${i} ${c}</label>`).join("")}</div>
       <label>날짜</label><select id="day">${t.days.map(d => `<option value="${esc(d.label)}">${esc(d.label)} · ${esc(d.date)}</option>`).join("")}<option value="날짜 없음">날짜 없음</option></select>
@@ -1710,15 +1714,9 @@ function viewBudget(t, q) {
       <label>메모</label><input id="memo" placeholder="예: 저녁 2인">
       <span></span><div><div class="btn3"><button class="main" type="submit" id="save">💾 저장</button><button type="button" class="danger" id="del-item" hidden>🗑 삭제</button><button type="button" id="close-add">✖ 닫기</button></div><div class="msg" id="msg"></div></div>
     </form>
-  </section>
-  <section class="card"><h2><span class="no">2</span> <span class="t">사용 내역</span></h2>
-    <div class="tabs" id="tabs" style="justify-content:flex-start"></div>
     <div class="box"><div class="chips showcur" id="showcur">${[...new Set([localCur, "KRW"])].map(c => `<label><input type="radio" name="showcur" value="${c}" ${c === showCur ? "checked" : ""}>${`${c} 기준`}</label>`).join("")}</div><div id="list"></div></div></section>
-  <section class="card"><h2><span class="no">3</span> <span class="t">집계</span></h2>
+  <section class="card"><h2><span class="no">2</span> <span class="t">집계</span></h2>
     <div class="charts"><div class="box chart"><h3>👤 결제자별</h3><div id="c-payer"></div></div><div class="box chart"><h3>🏷️ 구분별</h3><div id="c-cat"></div></div></div></section>
-  <section class="card"><div class="half"><button class="main" id="settle-btn">➗ 1/n 계산</button><button class="main" id="rate-btn">💱 환율 설정</button></div>
-    <div class="box" id="rate-box" hidden style="margin-top:10px"><div class="rates" id="rates"></div></div>
-    <div class="box" id="settle" hidden style="margin-top:10px"></div></section>
   <div class="foot">${ART.suitcase}${stampHTML(t)}</div>`;
 
   function payersUI() {
@@ -1731,6 +1729,7 @@ function viewBudget(t, q) {
   function render() {
     const days = [...new Set([...t.days.map(d => d.label), ...B.items.map(i => i.day)])].sort((a, b) => dayOrder(a) - dayOrder(b));
     $("#tabs").innerHTML = ["전체", ...days].map(d => `<button class="${d === view ? "on" : ""}" data-v="${esc(d)}">${esc(d)}</button>`).join("");
+    const on = $("#tabs .on"); if (on) $("#tabs").scrollLeft = on.offsetLeft - $("#tabs").clientWidth / 2 + on.offsetWidth / 2; tabBar();
     const items = scoped(), total = items.reduce((s, it) => s + toBase(it), 0);
     let h = `<div class="total"><span>${view === "전체" ? "전체 합계" : esc(view) + " 합계"} · ${items.length}건</span><b>${shown(total)}</b></div>`;
     if (!items.length) h += `<div class="empty">아직 기록이 없어요. 위에서 [➕ 금액 추가]를 눌러 보세요.</div>`;
@@ -1781,7 +1780,7 @@ function viewBudget(t, q) {
     } catch (e) { return file; }
   }
   let editId = null;                                  // 수정 중인 기록 (없으면 새로 추가)
-  function openAdd(open) { $("#form").hidden = !open; $("#open-add").hidden = open; if (open) { $("#add").scrollIntoView({ behavior: "smooth" }); $("#amount").focus(); } else { $("#msg").textContent = ""; editId = null; $("#del-item").hidden = true; } }
+  function openAdd(open) { $("#form").hidden = !open; if (open) { $("#form").scrollIntoView({ behavior: "smooth", block: "start" }); $("#amount").focus(); } else { $("#msg").textContent = ""; editId = null; $("#del-item").hidden = true; } }
   function openEdit(it) {                             // ✏️ 수정: 기록 내용을 금액 추가 칸에 채워서 열기
     editId = it.id; $("#del-item").hidden = false;
     const radio = (n, v) => { const r = app.querySelector(`[name=${n}][value="${CSS.escape(v)}"]`); if (r) r.checked = true; };
@@ -1825,6 +1824,7 @@ function viewBudget(t, q) {
     $("#save").disabled = false;
   };
   $("#tabs").onclick = e => { const b = e.target.closest("[data-v]"); if (b) { view = b.dataset.v; render(); } };
+  $("#tabs").onscroll = tabBar;
   $("#showcur").onchange = e => { showCur = e.target.value; localStorage.setItem(SHOW_KEY, showCur); render(); };
   $("#list").onclick = async e => {
     const r = e.target.closest(".receipt");
