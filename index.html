@@ -1309,7 +1309,7 @@ function viewPlan(t, q) {
   const st = viewPlan.state = { view: q.get("day") ? t.days.findIndex(d => d.label === q.get("day")) : -1, editing: false, speed: 1 };
   const n = nightsOf(t);
   app.innerHTML = `
-  ${tripHead(t, "plan", `일자별 이동 동선 ${ART.scribble}`)}
+  ${tripHead(t, "plan", `일자별 이동 동선 ✈️${ART.scribble}`)}
   <section class="card" style="margin-top:30px"><h2><span class="no">1</span> <span class="t">날짜 선택</span></h2>${ART.suitcase}<div class="tabs" id="tabs"></div></section>
   <section class="card"><h2><span class="no">2</span> <span class="t">동선 지도</span></h2>${ART.bus}
     <div id="map"></div>
@@ -1633,7 +1633,7 @@ function viewBudget(t, q) {
     const r = +B.rates[showCur] || 1, v = krw / r;                // 엔·동처럼 단위가 작은 화폐는 소수점 없이
     return money(r < 50 ? Math.round(v) : Math.round(v * 100) / 100, showCur); };
   app.innerHTML = `
-  ${tripHead(t, "budget", `우리가 쓴 돈 기록 ${ART.scribble}`)}
+  ${tripHead(t, "budget", `우리가 쓴 돈 기록 💰${ART.scribble}`)}
   <section class="card" id="add" style="margin-top:30px">
     <h2><span class="no">1</span> <span class="t">금액 추가</span></h2>${ART.ticket}
     <button class="main" id="open-add">➕ 금액 추가</button>
