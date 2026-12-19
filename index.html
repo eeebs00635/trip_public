@@ -186,6 +186,7 @@
   /* 🗺️ 지도 · 타임라인 */
   #tabs.one { display:flex; flex-wrap:nowrap; overflow-x:auto; justify-content:flex-start; scrollbar-width:none; padding:2px 0; } #tabs.one::-webkit-scrollbar { display:none; }
   #tabs.one button { flex:0 0 calc((100% - 24px) / 5); }   /* Day 단추: 크기 그대로 한 줄, 넘치면 옆으로 밀기 */
+  .tbar { position:relative; height:4px; margin:2px 2px 0; border-radius:4px; background:#e3e6f6; } .tbar i { position:absolute; top:0; bottom:0; border-radius:4px; background:var(--pen); }
   .ctl { margin:8px 0; } #stop-form { margin:8px 0; }
   #list.editing li { grid-template-columns:auto 52px 24px 1fr auto; } .pick { width:20px; height:20px; margin:0 4px 0 0; accent-color:var(--pen); }
   .drag { cursor:grab; touch-action:none; user-select:none; font-size:1.4rem; color:var(--sub); padding:0 6px; align-self:center; } li.dragging { opacity:.6; background:#eef0fb; }
@@ -1349,7 +1350,7 @@ function viewPlan(t, q) {
   ${tripHead(t, "plan", `일자별 이동 동선 ✈️${ART.scribble}`)}
   <section class="card" style="margin-top:30px"><h2><span class="no">1</span> <span class="t">동선 지도</span></h2>${ART.bus}
     <div id="map"></div>
-    <div class="tabs one" id="tabs"></div>
+    <div class="tabs one" id="tabs"></div><div class="tbar" id="tbar"><i></i></div>
     <div class="btn3 ctl"><button class="main" id="recommend">✨ 일정 추천</button><button class="main" id="add-stop">➕ 일정 추가</button><button class="dark" id="edit">✏️ 일정 편집</button></div>
     <form class="box f" id="stop-form" hidden>
       <label>날짜</label><select id="sf-day">${t.days.map((d, i) => `<option value="${i}">${esc(d.label)} · ${esc(d.date)}</option>`).join("")}</select>
@@ -1375,7 +1376,14 @@ function viewPlan(t, q) {
     $("#tabs").innerHTML = `<button class="${st.view < 0 ? "on" : ""}" data-v="-1">전체</button>` +
       t.days.map((d, i) => `<button class="${i === st.view ? "on" : ""}" data-v="${i}">${esc(d.label)}</button>`).join("");
     const on = $("#tabs .on"); if (on) $("#tabs").scrollLeft = on.offsetLeft - $("#tabs").clientWidth / 2 + on.offsetWidth / 2;   // 고른 날이 보이게
+    tbar();
   }
+  function tbar() {                                  // Day 단추 아래 얇은 스크롤 막대 (아이폰은 기본 막대가 안 보여서 직접 그림)
+    const T = $("#tabs"), bar = $("#tbar"), r = T.clientWidth / T.scrollWidth;
+    bar.hidden = r >= 0.999; if (bar.hidden) return;
+    const th = bar.firstElementChild; th.style.width = r * 100 + "%"; th.style.left = T.scrollLeft / T.scrollWidth * 100 + "%";
+  }
+  $("#tabs").onscroll = tbar;
   function draw(mapOnly) {
     layer.clearLayers(); segs = []; markers = [];
     const days = st.view < 0 ? t.days : [t.days[st.view]], bounds = [];
