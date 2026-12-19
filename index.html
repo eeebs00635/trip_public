@@ -964,7 +964,7 @@ const stampHTML = t => `<div class="stamp"><b>${esc((t.city || t.dest || "").toU
 
 const tm = v => v === ":" ? "" : v || "";
 // 🏨 숙박 편집 칸
-const hotelEdit = (h, i) => {
+const hotelEdit = (h, i) => {     // goOut·comeIn: 일정에 자동으로 넣을지 (체크한 것만)
   const at = f => `data-k="hotels" data-i="${i}" data-f="${f}"`;
   return `<div class="ef"><span>기간</span><div class="period"><input type="date" ${at("inDate")} value="${esc(h.inDate)}"><b>~</b><input type="date" ${at("outDate")} value="${esc(h.outDate)}"></div></div>
   <div class="ef"><span>숙소명</span><div class="hrow"><input ${at("name")} value="${esc(h.name)}" placeholder="입력하면 지도에서 주소를 찾아요"><button type="button" class="small" data-hfind="${i}">📍 찾기</button></div></div>
@@ -973,6 +973,7 @@ const hotelEdit = (h, i) => {
   <div class="ef"><span>조식</span><div class="bf">${["포함", "비포함"].map(o => `<label><input type="radio" name="bf-${i}" ${at("breakfast")} value="${o}" ${h.breakfast === o ? "checked" : ""}>${o}</label>`).join("")}</div></div>
   <label class="ef"><span>체크인</span><input ${at("checkIn")} data-time inputmode="numeric" maxlength="5" placeholder="00:00" value="${esc(h.checkIn || ":")}"></label>
   <label class="ef"><span>체크아웃</span><input ${at("checkOut")} data-time inputmode="numeric" maxlength="5" placeholder="00:00" value="${esc(h.checkOut || ":")}"></label>
+  <div class="ef"><span>일정 추가</span><div class="bf"><label><input type="checkbox" ${at("goOut")} ${h.goOut ? "checked" : ""}>🌅 아침 출발</label><label><input type="checkbox" ${at("comeIn")} ${h.comeIn ? "checked" : ""}>🌙 저녁 도착</label></div></div>
   <div class="ef"><span>주소</span><div class="hrow"><input ${at("address")} value="${esc(h.address)}"><button type="button" class="small" data-hmap="${i}">🗺️ 지도</button></div></div>
   <label class="ef"><span>메모</span><input ${at("note")} value="${esc(h.note)}"></label>`;
 };
@@ -980,7 +981,8 @@ const hotelMap = h => "https://www.google.com/maps/search/?api=1&query=" + encod
 const hotelView = h => {
   const nights = h.inDate && h.outDate ? Math.round((parseISO(h.outDate) - parseISO(h.inDate)) / 864e5) : null;
   const period = h.inDate || h.outDate ? `${md(h.inDate)} ~ ${md(h.outDate)}${nights > 0 ? ` (${nights}박)` : ""}` : h.period || "";
-  const rows = [["기간", period], ["숙소명", h.name], ["객실", h.room], ["조식", h.breakfast], ["체크인", tm(h.checkIn)], ["체크아웃", tm(h.checkOut)]];
+  const rows = [["기간", period], ["숙소명", h.name], ["객실", h.room], ["조식", h.breakfast], ["체크인", tm(h.checkIn)], ["체크아웃", tm(h.checkOut)],
+    ["일정 추가", [h.goOut && "🌅 아침 출발", h.comeIn && "🌙 저녁 도착"].filter(Boolean).join(" · ")]];
   return `<div class="note"><dl>${rows.map(([k, v]) => v ? `<dt>${k}</dt><dd>${esc(v)}</dd>` : "").join("")}
     ${h.address || h.name ? `<dt>주소</dt><dd>${esc(h.address)} <a class="lnk" href="${hotelMap(h)}" target="_blank" rel="noopener">🗺️ 지도</a></dd>` : ""}</dl>
     ${h.note ? `<div class="hint">📝 ${esc(h.note)}</div>` : ""}</div>`;
@@ -1066,7 +1068,7 @@ function viewPrep(t) {
   $("#chk").onchange = e => { const i = e.target.dataset.c; if (i !== undefined) { t.checklist[i].done = e.target.checked; save(); count(); } };
   $("#chk").onclick = e => { const b = e.target.closest("[data-cx]"); if (b && confirm("이 항목을 지울까요?")) { t.checklist.splice(+b.dataset.cx, 1); save(); viewPrep(t); } };
   $("#chk-add").onsubmit = e => { e.preventDefault(); const v = $("#chk-text").value.trim(); if (!v) return; t.checklist.push({ text: v, done: false }); save(); viewPrep(t); $("#chk-text").focus(); };
-  app.oninput = e => { const d = e.target.dataset; if ("time" in d) timeMask(e.target); if (d.k) { const o = t[d.k][d.i]; o[d.f] = e.target.value;
+  app.oninput = e => { const d = e.target.dataset; if ("time" in d) timeMask(e.target); if (d.k) { const o = t[d.k][d.i]; o[d.f] = e.target.type === "checkbox" ? e.target.checked : e.target.value;
     if (d.k === "hotels" && (d.f === "name" || d.f === "address")) { o.lat = ""; o.lng = ""; }
     if (d.f === "inDate" || d.f === "outDate") { const ps = e.target.parentElement.querySelectorAll("input"); ps.forEach(x => x.classList.toggle("bad", !!(o.inDate && o.outDate && o.outDate < o.inDate))); }
     save(); } };
@@ -1187,8 +1189,12 @@ function autoWanted(t) {
   (t.hotels || []).forEach(h => {
     if (!h.name || !h.name.trim()) return;
     const id = ["h", h.name, h.inDate, h.outDate, h.checkIn, h.checkOut].join("|"), at = h.lat !== "" && h.lat != null ? { lat: +h.lat, lng: +h.lng } : null;
-    if (day(h.inDate) >= 0) out.push({ d: day(h.inDate), key: id + "|in", end: true, at, stop: { time: h.checkIn || ":", name: h.name.trim(), mode: "", note: "🏨 체크인" } });
-    if (day(h.outDate) >= 0) out.push({ d: day(h.outDate), key: id + "|out", end: false, at, stop: { time: h.checkOut || ":", name: h.name.trim(), mode: "", note: "🏨 체크아웃" } });
+    const off = v => v ? Math.round((parseISO(v) - parseISO(t.start)) / 864e5) : NaN, a = off(h.inDate), z = h.outDate ? off(h.outDate) : a + 1;
+    const put = (d, role, time, note, end) => { if (t.days[d]) out.push({ d, key: id + "|" + role + d, end, at, stop: { time, name: h.name.trim(), mode: "", note } }); };
+    for (let d = a; d <= z && isFinite(a); d++) {     // 체크한 것만: 🌅 아침에 숙소에서 출발 / 🌙 저녁에 숙소로 도착
+      if (h.goOut && d > a) put(d, "out", d === z ? h.checkOut || ":" : ":", d === z ? "🏨 체크아웃" : "🏨 숙소에서 출발", false);
+      if (h.comeIn && d < z) put(d, "in", d === a ? h.checkIn || ":" : ":", d === a ? "🏨 체크인" : "🏨 숙소로 돌아옴", true);
+    }
   });
   return out;
 }
