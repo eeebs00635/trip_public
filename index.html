@@ -1000,8 +1000,8 @@ function tripHead(t, here, script) {
     <h1>${esc(t.name)}</h1>
     <span class="dates">${esc(md(t.start))} - ${esc(md(t.end))} (${n}박 ${n + 1}일) · 📍 ${esc(placeName(t))}</span>
     <span class="script">${script}</span>
-    <span class="dd"><span class="dday">${ddayOf(t)}</span>${ART.plane}</span>
-    <div class="crew"><span id="members"></span><button class="kakao" id="share-send">💬 카카오톡 초대</button></div>
+    ${here === "prep" ? `<span class="dd"><span class="dday">${ddayOf(t)}</span>${ART.plane}</span>
+    <div class="crew"><span id="members"></span><button class="kakao" id="share-send">💬 카카오톡 초대</button></div>` : ""}
     <div class="links">${topLinks(t, here)}</div>
   </header>`;
 }
@@ -1442,7 +1442,6 @@ function viewPlan(t, q) {
     if (act === "down" && si < d.stops.length - 1) d.stops.splice(si + 1, 0, d.stops.splice(si, 1)[0]);
     save(); draw();
   }
-  headWire(t);
   rerender = viewPlan.redraw = () => { tabs(); draw(); };
   tabs(); draw();
   autoSync(t).then(ch => { if (ch) { save(); if (viewPlan.state === st && !st.editing && app.contains(layer._map && layer._map.getContainer())) draw(); } });   // 숙박·항공·기차를 일정에 넣기
@@ -1722,7 +1721,6 @@ function viewBudget(t, q) {
     for (const f of it.files || []) await files.del(f.key).catch(() => {});
     B.items = B.items.filter(x => x.id !== d.dataset.id); save(); render();
   };
-  headWire(t);
   $("#settle-btn").onclick = () => { const b = $("#settle"); b.hidden = !b.hidden; if (!b.hidden) settleUI(); };   // 한 번 더 누르면 닫힘
   $("#rate-btn").onclick = () => { const b = $("#rate-box"); b.hidden = !b.hidden; };
   $("#rates").oninput = e => { const c = e.target.dataset.cur; if (c && +e.target.value > 0) { B.rates[c] = +e.target.value; save(); render(); } };
