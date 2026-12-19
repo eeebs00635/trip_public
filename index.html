@@ -187,7 +187,11 @@
   #tabs.one { display:flex; flex-wrap:nowrap; overflow-x:auto; justify-content:flex-start; scrollbar-width:none; padding:2px 0; } #tabs.one::-webkit-scrollbar { display:none; }
   #tabs.one button { flex:0 0 calc((100% - 24px) / 5); }   /* Day 단추: 크기 그대로 한 줄, 넘치면 옆으로 밀기 */
   .tbar { position:relative; height:4px; margin:2px 2px 0; border-radius:4px; background:#e3e6f6; } .tbar i { position:absolute; top:0; bottom:0; border-radius:4px; background:var(--pen); }
-  .ctl { margin:8px 0; } #stop-form { margin:8px 0; }
+  .ctl { margin:8px 0 0; }
+  .pin-top { position:sticky; top:0; z-index:900; padding:4px 14px 8px; background:var(--paper); }
+  .pin-top.stuck { box-shadow:0 6px 8px -6px #0000002e; border-bottom:1.5px dashed var(--pen-l); }
+  .pin-top #map { transition:height .2s; } .pin-top.stuck #map { height:170px; min-height:0; }   /* 고정되면 지도 작게 */
+  #list li { scroll-margin-top:300px; } #stop-form { margin:8px 0; }
   #list.editing li { grid-template-columns:auto 52px 24px 1fr auto; } .pick { width:20px; height:20px; margin:0 4px 0 0; accent-color:var(--pen); }
   .drag { cursor:grab; touch-action:none; user-select:none; font-size:1.4rem; color:var(--sub); padding:0 6px; align-self:center; } li.dragging { opacity:.6; background:#eef0fb; }
   .tabs, .controls, .legend { display:flex; flex-wrap:wrap; gap:6px; justify-content:center; margin:10px 0; }
@@ -1348,10 +1352,13 @@ function viewPlan(t, q) {
   const n = nightsOf(t);
   app.innerHTML = `
   ${tripHead(t, "plan", `일자별 이동 동선 ✈️${ART.scribble}`)}
-  <section class="card" style="margin-top:30px"><h2><span class="no">1</span> <span class="t">동선 지도</span></h2>${ART.bus}
+  <section class="card" style="margin-top:30px;margin-bottom:6px"><h2><span class="no">1</span> <span class="t">동선 지도</span></h2>${ART.bus}</section>
+  <div id="pinmark"></div><div class="pin-top" id="pintop">                  <!-- 내리면 위에 고정: 지도(작게) + Day + 단추 3개 -->
     <div id="map"></div>
     <div class="tabs one" id="tabs"></div><div class="tbar" id="tbar"><i></i></div>
     <div class="btn3 ctl"><button class="main" id="recommend">✨ 일정 추천</button><button class="main" id="add-stop">➕ 일정 추가</button><button class="dark" id="edit">✏️ 일정 편집</button></div>
+  </div>
+  <section class="card" style="margin-bottom:0">
     <form class="box f" id="stop-form" hidden>
       <label>날짜</label><select id="sf-day">${t.days.map((d, i) => `<option value="${i}">${esc(d.label)} · ${esc(d.date)}</option>`).join("")}</select>
       <label>시간</label><input id="sf-time" type="time">
@@ -1360,7 +1367,6 @@ function viewPlan(t, q) {
       <label>메모</label><input id="sf-note" placeholder="메모 (주소·링크도 OK)">
       <span></span><div><div class="btn3"><button class="main" type="submit">💾 저장</button><button type="button" id="sf-close">✖ 닫기</button></div><div class="msg" id="sf-msg"></div></div>
     </form>
-    <div class="legend">${Object.values(MODES).map((m, i) => (i === 4 ? `<span class="br"></span>` : "") + `<span><i style="background:${m.color}"></i>${m.name}</span>`).join("")}</div>
   </section>
   <section class="card sheet"><h2><span class="no">2</span> <span class="t">일정</span></h2>${ART.camera}
     <div id="list"></div><span class="sheet-ticket">${ART.ticket}</span></section>
@@ -1371,6 +1377,13 @@ function viewPlan(t, q) {
   L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "&copy; OpenStreetMap" }).addTo(map);
   const layer = L.layerGroup().addTo(map);
   let segs = [], markers = [];
+  const pin = $("#pintop"), mark = $("#pinmark");
+  const onScroll = () => {                           // 내려가면 지도를 작게 해서 위에 고정 (고정 안 되는 표시 #pinmark 위치로 판단 → 깜빡임 없음)
+    if (!app.contains(pin)) return removeEventListener("scroll", onScroll);
+    const stuck = mark.getBoundingClientRect().top < -2;
+    if (stuck !== pin.classList.contains("stuck")) { pin.classList.toggle("stuck", stuck); setTimeout(() => map && map.invalidateSize(), 220); }
+  };
+  addEventListener("scroll", onScroll, { passive: true });
 
   function tabs() {
     $("#tabs").innerHTML = `<button class="${st.view < 0 ? "on" : ""}" data-v="-1">전체</button>` +
