@@ -1434,7 +1434,7 @@ function viewPlan(t, q) {
   }
   $("#tabs").onclick = e => { const b = e.target.closest("[data-v]"); if (!b) return; st.view = +b.dataset.v; tabs(); draw();
     if (st.view >= 0) prefetchFood(t.days[st.view].stops.filter(okStop)); };
-  $("#recommend").onclick = e => recommendTrip(t, e.currentTarget);
+  $("#recommend").onclick = e => recommendTrip(t, e.currentTarget, st.view);
   $("#edit").onclick = () => { st.editing = true; $("#bar").hidden = false; draw(); $(".sheet").scrollIntoView({ behavior: "smooth" }); };
   $("#done").onclick = () => { st.editing = false; $("#bar").hidden = true; draw(); };
   $("#del-sel").onclick = () => {                    // ☑ 고른 일정 지우기
@@ -1643,27 +1643,32 @@ function planDays(sights, sizes) {               // 가까운 곳끼리 하루�
   }
   return out;
 }
-async function recommendTrip(t, btn) {
-  const empty = t.days.map((d, i) => d.stops.length ? -1 : i).filter(i => i >= 0);
-  if (!empty.length) return alert("모든 날에 이미 일정이 있어요. 추천을 받으려면 [일정 편집]에서 비우고 싶은 날의 장소를 지워 주세요.");
-  if (!confirm(`${placeName(t)} 주변 볼거리로 일정이 비어 있는 ${empty.length}일을 채울까요?\n(이미 일정이 있는 날은 그대로 두고, 넣은 뒤 [일정 편집]에서 고칠 수 있어요)`)) return;
-  const label = btn.textContent; btn.disabled = true; btn.textContent = "🔎 볼거리 찾는 중… (최대 1분)";
+const toMin = v => { const [h, m] = v.split(":").map(Number); return h * 60 + m; };
+async function recommendTrip(t, btn, only) {      // only: 보고 있는 날만 (전체면 -1) — 일정이 있어도 빈 시간에만 넣음
+  const last = t.days.length - 1;
+  const slotsFor = i => {
+    const base = t.days.length > 2 && i === 0 ? ["15:00", "17:00"] : t.days.length > 2 && i === last ? ["10:00", "12:00"] : ["10:00", "12:30", "15:00", "17:30"];
+    const busy = t.days[i].stops.filter(x => goodTime(x.time)).map(x => toMin(x.time));
+    return base.filter(x => busy.every(b => Math.abs(b - toMin(x)) >= 90));   // 앞뒤 1시간 30분 안에 일정이 없으면 빈 시간
+  };
+  const target = (only >= 0 ? [only] : t.days.map((_, i) => i)).map(i => ({ i, slots: slotsFor(i) })).filter(x => x.slots.length);
+  if (!target.length) return alert(only >= 0 ? "이날은 빈 시간이 없어요." : "모든 날에 빈 시간이 없어요.");
+  const n = target.reduce((a, x) => a + x.slots.length, 0);
+  if (!confirm(`${placeName(t)} 주변 볼거리로 ${only >= 0 ? t.days[only].label + "의" : target.length + "일의"} 빈 시간 ${n}곳을 채울까요?\n(이미 있는 일정은 그대로 두고, 넣은 뒤 [일정 편집]에서 고칠 수 있어요)`)) return;
+  const label = btn.textContent; btn.disabled = true; btn.textContent = "🔎 찾는 중…";
   try {
     if (!t.center) { const r = await geocode(placeQuery(t)); if (!r[0]) throw new Error("여행지 위치를 찾지 못했어요"); t.center = { lat: +r[0].lat, lng: +r[0].lon }; }
     const have = new Set(t.days.flatMap(d => d.stops.map(s => s.name)));
     let sights = (await findSights(t.center, 6000)).filter(x => !have.has(x.name));
-    if (sights.length < empty.length * 2) sights = (await findSights(t.center, 20000)).filter(x => !have.has(x.name));   // 작은 도시는 넓혀서 다시
+    if (sights.length < n) sights = (await findSights(t.center, 20000)).filter(x => !have.has(x.name));   // 작은 도시는 넓혀서 다시
     if (!sights.length) throw new Error("주변에서 추천할 볼거리를 찾지 못했어요");
-    const last = t.days.length - 1;
-    const sizes = empty.map(i => t.days.length > 2 && (i === 0 || i === last) ? 2 : 4);   // 도착·출발하는 날은 가볍게
-    const TIMES = { 2: (i) => i === 0 ? ["15:00", "17:00"] : ["10:00", "12:00"], 4: () => ["10:00", "12:30", "15:00", "17:30"] };
     let added = 0;
-    planDays(sights, sizes).forEach((route, k) => {
-      const di = empty[k], times = TIMES[sizes[k]](di);
+    planDays(sights, target.map(x => x.slots.length)).forEach((route, k) => {
+      const { i, slots } = target[k], d = t.days[i];
       route.forEach((x, j) => {
-        const prev = route[j - 1];
-        t.days[di].stops.push({ time: times[j] || ":", name: x.name, lat: +x.lat, lng: +x.lng,
-          mode: prev ? (km(prev, x) < 1.5 ? "walk" : "bus") : "", note: `✨ 추천 · ${x.kind}${x.local && x.local !== x.name ? " · " + x.local : ""}` });
+        const prev = route[j - 1], st = { time: slots[j], name: x.name, lat: +x.lat, lng: +x.lng,
+          mode: prev ? (km(prev, x) < 1.5 ? "walk" : "bus") : "", note: `✨ 추천 · ${x.kind}${x.local && x.local !== x.name ? " · " + x.local : ""}` };
+        const at = d.stops.findIndex(y => goodTime(y.time) && y.time > st.time); d.stops.splice(at < 0 ? d.stops.length : at, 0, st);   // 시간 순서 자리에
         added++;
       });
     });
