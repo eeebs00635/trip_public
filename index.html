@@ -155,7 +155,7 @@
   .chk input[type=checkbox] { appearance:none; -webkit-appearance:none; flex:none; width:22px; height:22px; margin:7px 0 0; padding:0; border:2.2px solid var(--pen);
        border-radius:5px 7px 5px 6px; transform:rotate(-4deg); background:#fff; cursor:pointer; position:relative; }
   .chk input[type=checkbox]:checked::after { content:""; position:absolute; left:2px; top:-9px; width:26px; height:24px; background:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 24'><path d='M3 13 L10 20 L24 2' fill='none' stroke='%236f7fd6' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'/></svg>") no-repeat; }
-  .bf { display:flex; gap:18px; } .bf label { display:flex; align-items:center; gap:6px; color:var(--ink); cursor:pointer; }
+  .bf { display:flex; gap:18px; white-space:nowrap; } .bf label { display:flex; align-items:center; gap:6px; color:var(--ink); cursor:pointer; }
   .bf input { appearance:none; -webkit-appearance:none; flex:none; width:22px; height:22px; margin:0; padding:0; border:2.2px solid var(--pen);
               border-radius:5px 7px 5px 6px; transform:rotate(-4deg); background:#fff; position:relative; cursor:pointer; }
   .bf input:checked::after { content:""; position:absolute; left:2px; top:-9px; width:26px; height:24px; background:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 24'><path d='M3 13 L10 20 L24 2' fill='none' stroke='%236f7fd6' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'/></svg>") no-repeat; }
@@ -1041,7 +1041,7 @@ const hotelEdit = (h, i) => {     // goOut·comeIn: 일정에 자동으로 넣�
   <div class="ef"><span>조식</span><div class="bf">${["포함", "비포함"].map(o => `<label><input type="radio" name="bf-${i}" ${at("breakfast")} value="${o}" ${h.breakfast === o ? "checked" : ""}>${o}</label>`).join("")}</div></div>
   <label class="ef"><span>체크인</span><input ${at("checkIn")} data-time inputmode="numeric" maxlength="5" placeholder="00:00" value="${esc(h.checkIn || ":")}"></label>
   <label class="ef"><span>체크아웃</span><input ${at("checkOut")} data-time inputmode="numeric" maxlength="5" placeholder="00:00" value="${esc(h.checkOut || ":")}"></label>
-  <div class="ef"><span>일정 추가</span><div class="bf"><label><input type="checkbox" ${at("goOut")} ${h.goOut ? "checked" : ""}>🌅 아침 출발</label><label><input type="checkbox" ${at("comeIn")} ${h.comeIn ? "checked" : ""}>🌙 저녁 도착</label></div></div>
+  <div class="ef"><span>일정 추가</span><div class="bf"><label><input type="checkbox" ${at("goOut")} ${h.goOut ? "checked" : ""}>아침 출발</label><label><input type="checkbox" ${at("comeIn")} ${h.comeIn ? "checked" : ""}>저녁 도착</label></div></div>
   <div class="ef"><span>주소</span><div class="hrow"><input ${at("address")} value="${esc(h.address)}"><button type="button" class="small" data-hmap="${i}">🗺️ 지도</button></div></div>
   <label class="ef"><span>메모</span><input ${at("note")} value="${esc(h.note)}"></label>`;
 };
@@ -1050,21 +1050,22 @@ const hotelView = h => {
   const nights = h.inDate && h.outDate ? Math.round((parseISO(h.outDate) - parseISO(h.inDate)) / 864e5) : null;
   const period = h.inDate || h.outDate ? `${md(h.inDate)} ~ ${md(h.outDate)}${nights > 0 ? ` (${nights}박)` : ""}` : h.period || "";
   const rows = [["기간", period], ["숙소명", h.name], ["객실", h.room], ["조식", h.breakfast], ["체크인", tm(h.checkIn)], ["체크아웃", tm(h.checkOut)],
-    ["일정 추가", [h.goOut && "🌅 아침 출발", h.comeIn && "🌙 저녁 도착"].filter(Boolean).join(" · ")]];
+    ["일정 추가", [h.goOut && "아침 출발", h.comeIn && "저녁 도착"].filter(Boolean).join(" · ")]];
   return `<div class="note"><dl>${rows.map(([k, v]) => v ? `<dt>${k}</dt><dd>${esc(v)}</dd>` : "").join("")}
     ${h.address || h.name ? `<dt>주소</dt><dd>${esc(h.address)} <a class="lnk" href="${hotelMap(h)}" target="_blank" rel="noopener">🗺️ 지도</a></dd>` : ""}</dl>
     ${h.note ? `<div class="hint">📝 ${esc(h.note)}</div>` : ""}</div>`;
 };
 const hotelResults = {}, spotResults = {};
 // ✈️🚆 출발지·도착지 📍 찾기 (숙소 찾기와 같은 방식)
-async function spotFind(t, key, i, f) {
+async function spotFind(t, key, i, f, auto) {      // auto: 입력 후 자동 검색 → 첫 결과를 조용히 일정 위치로 씀
   const o = t[key][i], id = `${key}-${i}-${f}`, box = app.querySelector("#pres-" + id); if (!box) return;
   const q = placeLabel(o[f], key === "flights" ? "f" : "r");
   if (!q) { box.textContent = "이름을 먼저 적어 주세요."; return; }
-  box.textContent = "지도에서 찾는 중…";
+  box.textContent = auto ? "" : "지도에서 찾는 중…";
   try {
     let r = await geocode(q); if (!r.length) r = await geocode(o[f].trim()); if (!r.length) r = await geocode(o[f].trim() + " " + placeQuery(t));
     spotResults[id] = r;
+    if (auto) { if (r[0]) { o[f + "Lat"] = +r[0].lat; o[f + "Lng"] = +r[0].lon; save(); } box.textContent = r[0] ? "" : "못 찾았어요. [📍 찾기]를 눌러 다른 이름으로 찾아 주세요."; return; }
     box.innerHTML = r.length ? r.map((p, n) => `<button type="button" data-ppick="${key}:${i}:${f}:${n}">📍 ${esc(p.display_name.split(",")[0])} <small>${esc(p.display_name.split(",").slice(1).join(",").trim())}</small></button>`).join("")
       : "못 찾았어요. 영어·현지어 이름(예: Narita Airport)으로 바꿔 보세요.";
   } catch (e) { box.textContent = "지금 지도 검색 서버에 연결이 안 돼요. 잠시 뒤 [📍 찾기]를 눌러 주세요."; }
@@ -1129,7 +1130,7 @@ function viewPrep(t) {
             : k === "date" ? `<input type="date" ${at} value="${esc(v)}">`
             : /Time$/.test(k) ? `<input ${at} data-time inputmode="numeric" maxlength="5" placeholder="00:00" value="${esc(v || ":")}">`
             : (k === "from" || k === "to") ? `<div class="hrow"><input ${at} value="${esc(v)}" placeholder="${key === "flights" ? "예: 인천공항" : "예: 도쿄역"}"><button type="button" class="small" data-pfind="${key}:${i}:${k}">📍 찾기</button></div>
-                <div class="ed-results" id="pres-${key}-${i}-${k}">${spotAt(it, k) ? "✅ 지도 위치가 설정됐어요." : ""}</div>`
+                <div class="ed-results" id="pres-${key}-${i}-${k}"></div>`
             : key === "flights" && k === "company" ? `<div class="hrow"><input ${at} value="${esc(v)}" placeholder="예: KE703"><button type="button" class="small" data-fsearch="${i}">🔎 정보 보기</button></div>`
             : `<input ${at} value="${esc(v)}">`;
           return `<label class="ef"><span>${name}</span>${input}</label>`; }).join("")}
@@ -1165,7 +1166,7 @@ function viewPrep(t) {
     if (d.f === "inDate" || d.f === "outDate") { const ps = e.target.parentElement.querySelectorAll("input"); ps.forEach(x => x.classList.toggle("bad", !!(o.inDate && o.outDate && o.outDate < o.inDate))); }
     save(); } };
   app.onchange = e => { const d = e.target.dataset; if (d.k === "hotels" && d.f === "name" && e.target.value.trim()) hotelFind(t, +d.i);
-    if ((d.k === "flights" || d.k === "trains") && (d.f === "from" || d.f === "to") && e.target.value.trim()) spotFind(t, d.k, +d.i, d.f); };
+    if ((d.k === "flights" || d.k === "trains") && (d.f === "from" || d.f === "to") && e.target.value.trim()) spotFind(t, d.k, +d.i, d.f, true); };
   app.onclick = e => {
     const b = e.target.closest("button"); if (!b) return;
     if (b.dataset.fsearch) {
@@ -1178,7 +1179,7 @@ function viewPrep(t) {
     if (b.dataset.ppick) {                          // 찾은 곳 중 하나 고르기 → 일정에 이 위치로 들어감
       const [k, i, f, n] = b.dataset.ppick.split(":"), p = spotResults[`${k}-${i}-${f}`][+n], o = t[k][+i];
       o[f + "Lat"] = +p.lat; o[f + "Lng"] = +p.lon; save();
-      b.parentElement.textContent = "✅ 지도 위치: " + p.display_name.split(",")[0]; return;
+      b.parentElement.textContent = ""; return;
     }
     if (b.dataset.hmap) return window.open(hotelMap(t.hotels[b.dataset.hmap]), "_blank");
     if (b.dataset.hpick) {
