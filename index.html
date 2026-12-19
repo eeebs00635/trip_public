@@ -184,6 +184,11 @@
   .ef { display:grid; grid-template-columns:80px 1fr; gap:6px; align-items:center; margin-bottom:6px; font-size:.95rem; color:var(--sub); }
 
   /* 🗺️ 지도 · 타임라인 */
+  #tabs.one { display:flex; flex-wrap:nowrap; overflow-x:auto; justify-content:flex-start; scrollbar-width:none; padding:2px 0; } #tabs.one::-webkit-scrollbar { display:none; }
+  #tabs.one button { flex:0 0 calc((100% - 24px) / 5); }   /* Day 단추: 크기 그대로 한 줄, 넘치면 옆으로 밀기 */
+  .ctl { margin:8px 0; } #stop-form { margin:8px 0; }
+  #list.editing li { grid-template-columns:auto 52px 24px 1fr auto; } .pick { width:20px; height:20px; margin:0 4px 0 0; accent-color:var(--pen); }
+  .drag { cursor:grab; touch-action:none; user-select:none; font-size:1.4rem; color:var(--sub); padding:0 6px; align-self:center; } li.dragging { opacity:.6; background:#eef0fb; }
   .tabs, .controls, .legend { display:flex; flex-wrap:wrap; gap:6px; justify-content:center; margin:10px 0; }
   #tabs { display:grid; grid-template-columns:repeat(5, 1fr); } #tabs button { min-width:0; padding:2px 0; white-space:nowrap; letter-spacing:-1px; }   /* Day 단추: 한 줄 5개, 같은 크기 */
   #map { height:32vh; min-height:200px; border:2px solid var(--pen); border-radius:10px; box-shadow:4px 4px 0 var(--pen-l); }
@@ -1342,15 +1347,23 @@ function viewPlan(t, q) {
   const n = nightsOf(t);
   app.innerHTML = `
   ${tripHead(t, "plan", `일자별 이동 동선 ✈️${ART.scribble}`)}
-  <section class="card" style="margin-top:30px"><h2><span class="no">1</span> <span class="t">날짜 선택</span></h2>${ART.suitcase}<div class="tabs" id="tabs"></div></section>
-  <section class="card"><h2><span class="no">2</span> <span class="t">동선 지도</span></h2>${ART.bus}
+  <section class="card" style="margin-top:30px"><h2><span class="no">1</span> <span class="t">동선 지도</span></h2>${ART.bus}
     <div id="map"></div>
-    <div class="controls"><button class="dark" id="edit">✏️ 일정 편집</button><button class="main" id="recommend">✨ 추천 일정</button></div>
+    <div class="tabs one" id="tabs"></div>
+    <div class="btn3 ctl"><button class="main" id="recommend">✨ 추천 일정</button><button class="main" id="add-stop">➕ 일정 추가</button><button class="dark" id="edit">✏️ 일정 편집</button></div>
+    <form class="box f" id="stop-form" hidden>
+      <label>날짜</label><select id="sf-day">${t.days.map((d, i) => `<option value="${i}">${esc(d.label)} · ${esc(d.date)}</option>`).join("")}</select>
+      <label>시간</label><input id="sf-time" type="time">
+      <label>장소</label><div><div class="hrow"><input id="sf-name" placeholder="장소 이름 (적으면 지도에서 찾아요)"><button type="button" class="small" id="sf-find">📍 찾기</button></div><div class="ed-results" id="sf-res"></div></div>
+      <label>이동수단</label><select id="sf-mode"></select>
+      <label>메모</label><input id="sf-note" placeholder="메모 (주소·링크도 OK)">
+      <span></span><div><div class="btn3"><button class="main" type="submit">💾 저장</button><button type="button" id="sf-close">✖ 닫기</button></div><div class="msg" id="sf-msg"></div></div>
+    </form>
     <div class="legend">${Object.values(MODES).map((m, i) => (i === 4 ? `<span class="br"></span>` : "") + `<span><i style="background:${m.color}"></i>${m.name}</span>`).join("")}</div>
   </section>
-  <section class="card sheet"><h2><span class="no">3</span> <span class="t">일정</span></h2>${ART.camera}
+  <section class="card sheet"><h2><span class="no">2</span> <span class="t">일정</span></h2>${ART.camera}
     <div id="list"></div><span class="sheet-ticket">${ART.ticket}</span></section>
-  <div class="bar" id="bar" hidden><button class="main" id="done">✔ 편집 끝내기</button><span class="hint">고친 내용은 바로 계정에 저장돼요.</span></div>
+  <div class="bar" id="bar" hidden><button class="danger" id="del-sel">🗑 선택 삭제</button><button class="main" id="done">✔ 완료</button><span class="hint">☰를 끌어서 순서를 바꾸고, 장소를 누르면 고칠 수 있어요.</span></div>
   <div class="foot">${stampHTML(t)}</div>`;
 
   map = L.map($("#map"));
@@ -1361,6 +1374,7 @@ function viewPlan(t, q) {
   function tabs() {
     $("#tabs").innerHTML = `<button class="${st.view < 0 ? "on" : ""}" data-v="-1">전체</button>` +
       t.days.map((d, i) => `<button class="${i === st.view ? "on" : ""}" data-v="${i}">${esc(d.label)}</button>`).join("");
+    const on = $("#tabs .on"); if (on) $("#tabs").scrollLeft = on.offsetLeft - $("#tabs").clientWidth / 2 + on.offsetWidth / 2;   // 고른 날이 보이게
   }
   function draw(mapOnly) {
     layer.clearLayers(); segs = []; markers = [];
@@ -1374,20 +1388,19 @@ function viewPlan(t, q) {
         const m = L.marker([s.lat, s.lng], { icon: L.divIcon({ className: "pin", html: num, iconSize: [24, 24] }) })
           .bindPopup(`<b>${esc(s.name)}</b><br>${esc(tm(s.time))} ${esc(s.note)}`).addTo(layer);
         m.stop = s; m.day = d; markers.push(m); bounds.push([s.lat, s.lng]);
-        html += `<li data-k="${markers.length - 1}"><span class="tm">${esc(tm(s.time))}</span><span class="n">${num}</span>` +
-          `<div class="bd"><b>${esc(s.name)}</b><small>${s.mode && MODES[s.mode] ? MODES[s.mode].icon : ""} ${linkify(s.note)}</small></div><div class="food" hidden></div></li>`;
+        html += `<li data-k="${markers.length - 1}">${st.editing ? `<input type="checkbox" class="pick" data-k="${markers.length - 1}">` : ""}<span class="tm">${esc(tm(s.time))}</span><span class="n">${num}</span>` +
+          `<div class="bd"><b>${esc(s.name)}</b><small>${s.mode && MODES[s.mode] ? MODES[s.mode].icon : ""} ${linkify(s.note)}</small></div>` +
+          (st.editing ? `<span class="drag" title="끌어서 순서 바꾸기">☰</span>` : `<div class="food" hidden></div>`) + `</li>`;
         if (i > 0) {
           const a = stops[i - 1], mo = MODES[s.mode] || MODES.walk;
           const line = L.polyline([[a.lat, a.lng], [s.lat, s.lng]], { color: mo.color, weight: 5, opacity: .85, dashArray: mo.dash }).addTo(layer);
           segs.push({ a, b: s, line, mk: markers.length - 1 });
         }
       });
-      if (!stops.length) html += `<div class="empty">아직 일정이 없어요. [✏️ 일정 편집]에서 장소를 추가하세요.</div>`;
-      html += "</ol>";
+      if (!stops.length) html += `<div class="empty">아직 일정이 없어요. [➕ 일정 추가]를 눌러 장소를 넣어 주세요.</div>`;
+      html = html.replace(/<ol>(?![\s\S]*<ol>)/, `<ol data-day="${t.days.indexOf(d)}">`) + "</ol>";
     });
-    if (!mapOnly) {
-      if (st.editing) editor(); else $("#list").innerHTML = html;
-    }
+    if (!mapOnly) { $("#list").innerHTML = html; $("#list").classList.toggle("editing", st.editing); }
     if (bounds.length) map.fitBounds(bounds, { padding: [30, 30], maxZoom: 15 });
     else if (t.center) map.setView([t.center.lat, t.center.lng], 12);
     else { map.setView([30, 20], 2);       // 여행지 위치가 없으면 다시 찾아서 옮김
@@ -1396,12 +1409,21 @@ function viewPlan(t, q) {
   $("#tabs").onclick = e => { const b = e.target.closest("[data-v]"); if (!b) return; st.view = +b.dataset.v; tabs(); draw();
     if (st.view >= 0) prefetchFood(t.days[st.view].stops.filter(okStop)); };
   $("#recommend").onclick = e => recommendTrip(t, e.currentTarget);
-  $("#edit").onclick = () => { st.editing = true; $("#bar").hidden = false; draw(); };
+  $("#edit").onclick = () => { st.editing = true; $("#bar").hidden = false; draw(); $(".sheet").scrollIntoView({ behavior: "smooth" }); };
   $("#done").onclick = () => { st.editing = false; $("#bar").hidden = true; draw(); };
+  $("#del-sel").onclick = () => {                    // ☑ 고른 일정 지우기
+    const picked = $$(".pick:checked").map(c => markers[c.dataset.k]); if (!picked.length) return alert("지울 일정을 먼저 체크해 주세요.");
+    if (!confirm(`고른 일정 ${picked.length}개를 삭제할까요?`)) return;
+    picked.forEach(m => { const d = m.day, i = d.stops.indexOf(m.stop); if (i >= 0) d.stops.splice(i, 1); if (m.stop.auto) d.skip = [...(d.skip || []), m.stop.auto]; });
+    save(); draw();
+  };
 
   /* 일정 목록 클릭: 지도 이동 + 맛집 + 가계부 작성 */
   $("#list").onclick = e => {
-    if (st.editing) return editClick(e);
+    if (st.editing) {                              // 편집 중: 장소를 누르면 그 일정 고치기
+      if (e.target.closest(".pick, .drag")) return;
+      const li = e.target.closest("li"); if (li) openForm(markers[li.dataset.k].stop, markers[li.dataset.k].day); return;
+    }
     const add = e.target.closest("[data-addfood]");
     if (add) {                                     // 🍽️ 맛집을 이 일정 바로 다음에 추가
       const box = add.closest(".food"), f = box.foods[+add.dataset.addfood], day = box.day, at = day.stops.indexOf(box.stop) + 1;
@@ -1440,78 +1462,62 @@ function viewPlan(t, q) {
     box.foods = list; box.stop = s; box.day = day;
   }
 
-  /* ✏️ 일정 편집 (고치는 즉시 이 기기에 저장) */
+  /* ➕ 일정 추가 / 고치기 창 */
   const modeOptions = sel => `<option value="">이동수단 없음 (첫 장소)</option>` + Object.entries(MODES).map(([k, m]) => `<option value="${k}" ${k === sel ? "selected" : ""}>${m.icon} ${m.name}</option>`).join("");
-  function editor() {
-    const idx = st.view < 0 ? t.days.map((_, i) => i) : [st.view];
-    $("#list").innerHTML = idx.map(di => { const d = t.days[di]; return `<div class="day-h"><b>${esc(d.label)}</b><span>${esc(d.date)}</span></div>` +
-      d.stops.map((s, si) => { const at = `data-d="${di}" data-s="${si}"`; return `<div class="ed-stop">
-        <div class="ed-time"><input ${at} data-f="time" data-time inputmode="numeric" maxlength="5" placeholder="00:00" value="${esc(s.time || ":")}">
-          <button class="small" data-act="clock" ${at} title="시계로 고르기">🕒</button><input type="time" class="tpick" ${at} tabindex="-1" aria-hidden="true"></div>
-        <div class="hrow"><input ${at} data-f="name" value="${esc(s.name)}" placeholder="장소 이름 (적으면 지도에서 찾아요)"><button class="small" data-act="find" ${at}>📍 찾기</button></div>
-        <div class="ed-results" id="r-${di}-${si}">${okStop(s) ? "✅ 위치가 설정돼 있어요." : s.name ? "📍 아직 위치가 없어요. [📍 찾기]를 눌러 주세요." : ""}</div>
-        <select data-d="${di}" data-s="${si}" data-f="mode">${modeOptions(s.mode)}</select>
-        <input data-d="${di}" data-s="${si}" data-f="note" value="${esc(s.note)}" placeholder="메모 (주소·링크도 OK)">
-        <details class="hint"><summary>검색이 안 될 때: 좌표 직접 넣기</summary><div class="ed-coord" style="margin-top:6px"><input ${at} data-f="coord" value="${okStop(s) ? s.lat + ", " + s.lng : ""}" placeholder="좌표 (예: 41.38, 2.14)">
-          <button class="small" data-act="gmap" ${at}>구글 지도 ↗</button></div>구글 지도에서 장소를 오른쪽 클릭하면 좌표를 복사할 수 있어요.</details>
-        <div class="ed-btns"><button class="small" data-act="up" data-d="${di}" data-s="${si}">↑</button><button class="small" data-act="down" data-d="${di}" data-s="${si}">↓</button>
-          <button class="small danger" data-act="del" data-d="${di}" data-s="${si}">삭제</button></div></div>`; }).join("") +
-      `<button class="ed-add" data-act="add" data-d="${di}">+ ${esc(d.label)}에 장소 추가</button>`; }).join("") +
-      `<p class="hint">장소 이름을 적고 칸을 벗어나면 지도에서 자동으로 찾아요. 후보 중 맞는 곳을 누르면 위치가 설정돼요.</p>`;
+  let formStop = null, formAt = null, formRes = [];
+  function openForm(stop, day) {
+    formStop = stop || null; formAt = stop && okStop(stop) ? { lat: stop.lat, lng: stop.lng } : null;
+    $("#sf-day").value = String(day ? t.days.indexOf(day) : Math.max(0, st.view));
+    $("#sf-time").value = stop && /^\d\d:\d\d$/.test(stop.time) ? stop.time : "";
+    $("#sf-name").value = stop ? stop.name : ""; $("#sf-note").value = stop ? stop.note || "" : "";
+    $("#sf-mode").innerHTML = modeOptions(stop ? stop.mode : "walk"); $("#sf-res").textContent = ""; $("#sf-msg").textContent = "";
+    $("#stop-form").hidden = false; $("#stop-form").scrollIntoView({ behavior: "smooth", block: "center" });
   }
-  $("#list").oninput = e => {
-    if (!st.editing) return;
-    const el = e.target, d = t.days[el.dataset.d]; if (!d) return;
-    const s = d.stops[el.dataset.s];
-    if (el.classList.contains("tpick")) {          // 🕒 시계에서 고른 시간
-      if (!el.value) return; s.time = el.value; $(`[data-d="${el.dataset.d}"][data-s="${el.dataset.s}"][data-f=time]`).value = el.value; return save();
-    }
-    if (!el.dataset.f) return;
-    if ("time" in el.dataset) timeMask(el);
-    if (el.dataset.f === "name") { s.lat = ""; s.lng = ""; }
-    if (el.dataset.f !== "coord") s[el.dataset.f] = el.value;
-    else {
-      const p = el.value.split(",").map(x => x.trim()), ok = p.length === 2 && p.every(x => x !== "" && !isNaN(x));
-      el.classList.toggle("bad", !ok && el.value.trim() !== "");
-      if (ok) { s.lat = +p[0]; s.lng = +p[1]; } else { s.lat = ""; s.lng = ""; }
-    }
-    save();
-  };
-  $("#list").onchange = e => {
-    if (!st.editing || !e.target.dataset.f) return;
-    draw(true);
-    if (e.target.dataset.f === "name" && e.target.value.trim()) stopFind(+e.target.dataset.d, +e.target.dataset.s);   // 이름을 적으면 자동 검색
-  };
-  const stopResults = {};
-  async function stopFind(di, si) {
-    const s = t.days[di].stops[si], box = $(`#r-${di}-${si}`); if (!box) return;
-    if (!s.name.trim()) { box.textContent = "장소 이름을 먼저 적어 주세요."; return; }
-    box.textContent = "🔎 지도에서 찾는 중…";
+  async function findPlace(auto) {                   // auto: 이름 적고 넘어가면 첫 결과로 조용히 위치 설정
+    const name = $("#sf-name").value.trim(), box = $("#sf-res"); if (!name) return;
+    if (!auto) box.textContent = "🔎 지도에서 찾는 중…";
     try {
-      let r = await geocode(s.name + " " + placeQuery(t)); if (!r.length) r = await geocode(s.name);
-      stopResults[di + ":" + si] = r;
-      box.innerHTML = r.length ? r.map((p, k) => `<button data-act="pick" data-d="${di}" data-s="${si}" data-k="${k}">📍 ${esc(p.display_name.split(",")[0])} <small>${esc(p.display_name.split(",").slice(1, 4).join(","))}</small></button>`).join("") + `<div class="hint">맞는 곳을 누르면 위치가 설정돼요.</div>`
-        : "못 찾았어요. 영어·현지어 이름으로 바꿔 보거나, 아래 [좌표 직접 넣기]를 써 주세요.";
-    } catch (err) { box.textContent = "지금 지도 검색 서버에 연결이 안 돼요. 잠시 뒤 [📍 찾기]를 눌러 주세요."; }
+      let r = await geocode(name + " " + placeQuery(t)); if (!r.length) r = await geocode(name);
+      formRes = r;
+      if (auto) { if (r[0]) formAt = { lat: +r[0].lat, lng: +r[0].lon }; box.textContent = r[0] ? "" : "못 찾았어요. 영어·현지어 이름으로 바꿔 [📍 찾기]를 눌러 주세요."; return; }
+      box.innerHTML = r.length ? r.map((p, k) => `<button type="button" data-pk="${k}">📍 ${esc(p.display_name.split(",")[0])} <small>${esc(p.display_name.split(",").slice(1, 4).join(","))}</small></button>`).join("")
+        : "못 찾았어요. 영어·현지어 이름으로 바꿔 보세요.";
+    } catch (err) { box.textContent = "지금 지도 검색 서버에 연결이 안 돼요. 잠시 뒤 다시 눌러 주세요."; }
   }
-  async function editClick(e) {
-    const b = e.target.closest("button[data-act]"); if (!b) return;
-    const d = t.days[b.dataset.d], si = +b.dataset.s, act = b.dataset.act;
-    if (act === "gmap") return window.open("https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(d.stops[si].name || placeQuery(t)), "_blank");
-    if (act === "find") return stopFind(+b.dataset.d, si);
-    if (act === "clock") { const p = $(`.tpick[data-d="${b.dataset.d}"][data-s="${si}"]`); const v = d.stops[si].time; p.value = /^\d\d:\d\d$/.test(v) ? v : "";
-      try { p.showPicker(); } catch (err) { p.focus(); p.click(); } return; }
-    if (act === "pick") {
-      const s = d.stops[si], p = stopResults[b.dataset.d + ":" + si][+b.dataset.k]; s.lat = +p.lat; s.lng = +p.lon; save();
-      const inp = $(`[data-d="${b.dataset.d}"][data-s="${si}"][data-f=coord]`); inp.value = s.lat + ", " + s.lng; inp.classList.remove("bad");
-      b.parentElement.textContent = "✅ 위치가 설정됐어요."; draw(true); map.flyTo([s.lat, s.lng], 15); return;
-    }
-    if (act === "add") d.stops.push({ time: ":", name: "", lat: "", lng: "", mode: "", note: "" });
-    if (act === "del" && confirm(`"${d.stops[si].name || "이 장소"}"를 삭제할까요?`)) { const [x] = d.stops.splice(si, 1); if (x.auto) d.skip = [...(d.skip || []), x.auto]; }
-    if (act === "up" && si > 0) d.stops.splice(si - 1, 0, d.stops.splice(si, 1)[0]);
-    if (act === "down" && si < d.stops.length - 1) d.stops.splice(si + 1, 0, d.stops.splice(si, 1)[0]);
-    save(); draw();
-  }
+  $("#add-stop").onclick = () => openForm();
+  $("#sf-close").onclick = () => { $("#stop-form").hidden = true; };
+  $("#sf-find").onclick = () => findPlace(false);
+  $("#sf-name").oninput = () => { formAt = null; };
+  $("#sf-name").onchange = () => findPlace(true);
+  $("#sf-res").onclick = e => { const b = e.target.closest("[data-pk]"); if (!b) return; const p = formRes[+b.dataset.pk]; formAt = { lat: +p.lat, lng: +p.lon }; $("#sf-res").textContent = ""; };
+  $("#stop-form").onsubmit = async e => {
+    e.preventDefault();
+    const name = $("#sf-name").value.trim(); if (!name) { $("#sf-msg").textContent = "장소 이름을 적어 주세요."; return; }
+    if (!formAt) { $("#sf-msg").textContent = "🔎 위치를 찾는 중…"; await findPlace(true); }
+    if (!formAt) { $("#sf-msg").textContent = "위치를 못 찾았어요. 이름을 바꿔 [📍 찾기]로 골라 주세요."; return; }
+    const day = t.days[+$("#sf-day").value], data = { time: $("#sf-time").value || ":", name, lat: formAt.lat, lng: formAt.lng, mode: $("#sf-mode").value, note: $("#sf-note").value.trim() };
+    let s0 = formStop;
+    if (s0) { const from = t.days.find(d => d.stops.includes(s0)); Object.assign(s0, data); if (from !== day) { from.stops.splice(from.stops.indexOf(s0), 1); day.stops.push(s0); } }
+    else { s0 = data; let i = goodTime(data.time) ? day.stops.findIndex(x => goodTime(x.time) && x.time > data.time) : -1; day.stops.splice(i < 0 ? day.stops.length : i, 0, s0); }   // 시간 순서 자리에
+    save(); $("#stop-form").hidden = true; draw();
+    const k = markers.findIndex(m => m.stop === s0), li = $(`li[data-k="${k}"]`); if (li) { li.classList.add("now"); li.scrollIntoView({ behavior: "smooth", block: "center" }); }
+  };
+
+  /* ☰ 끌어서 순서 바꾸기 (같은 날 안에서) */
+  $("#list").onpointerdown = e => {
+    const h = e.target.closest(".drag"); if (!h || !st.editing) return;
+    e.preventDefault(); const li = h.closest("li"), ol = li.parentElement; li.classList.add("dragging");
+    const move = ev => {
+      const over = [...ol.children].filter(x => x.tagName === "LI" && x !== li).find(x => { const r = x.getBoundingClientRect(); return ev.clientY < r.top + r.height / 2; });
+      if (over) ol.insertBefore(li, over); else ol.appendChild(li);
+    };
+    const up = () => {
+      document.removeEventListener("pointermove", move); document.removeEventListener("pointerup", up); document.removeEventListener("pointercancel", up); li.classList.remove("dragging");
+      const d = t.days[+ol.dataset.day], order = [...ol.querySelectorAll("li")].map(x => markers[x.dataset.k].stop);
+      d.stops = [...order, ...d.stops.filter(x => !order.includes(x))]; save(); draw();
+    };
+    document.addEventListener("pointermove", move); document.addEventListener("pointerup", up); document.addEventListener("pointercancel", up);   // 끄는 동안 줄이 옮겨져도 계속 따라가게 문서 전체에서 받음
+  };
   rerender = viewPlan.redraw = () => { tabs(); draw(); };
   tabs(); draw();
   autoSync(t).then(ch => { if (ch) { save(); if (viewPlan.state === st && !st.editing && app.contains(layer._map && layer._map.getContainer())) draw(); } });   // 숙박·항공·기차를 일정에 넣기
