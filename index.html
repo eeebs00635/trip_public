@@ -29,9 +29,10 @@
   body.lined { background-color:#fffefa; background-size:auto;
                background-image:linear-gradient(90deg, transparent 38px, #f6c9c9 38px 39px, transparent 39px),
                                 repeating-linear-gradient(180deg, transparent 0 35px, #e4e6ee 35px 36px); }
-  body.lined .torn { padding-left:52px; }
-  body.lined .links, body.lined .card { margin-left:52px; margin-right:18px; }
-  body.lined .foot { margin-left:52px; }
+  /* 준비·일정·가계부: 같은 여백 (왼쪽 52px, 오른쪽 18px) */
+  body.tp52 .torn { padding-left:52px; padding-right:22px; }
+  body.tp52 .card { margin-left:52px; margin-right:18px; }
+  body.tp52 .foot { margin-left:52px; }
   body.lined #count { flex-basis:auto; margin-left:auto; font-size:1.5rem; }
   body.lined .card > h2:has(#count) { padding-right:0; }
   /* 준비 페이지: 모든 글줄을 배경 가로줄(36px)에 맞춤 — 한 줄 = 36px 칸, 배경 줄은 alignLines()가 칸 아래쪽에 맞춰 옮김 */
@@ -89,7 +90,8 @@
   .stamp span { display:block; font-size:.66rem; letter-spacing:2px; } .stamp small { display:block; font-size:.62rem; }
   .torn .doodle-plane { position:absolute; right:22px; bottom:40px; width:110px; height:56px; opacity:.8; }
   .links { margin:0 14px 18px; }
-  .lk { display:grid; width:max-content; max-width:100%; } .lk .link { width:auto; margin:3px 0; height:30px; line-height:26px; box-sizing:border-box; }   /* 모든 페이지 같은 크기 */
+  .lk { display:grid; grid-template-columns:minmax(0, 1fr); width:max-content; max-width:100%; } .lk .ghost { visibility:hidden; height:0 !important; margin:0 !important; padding-top:0; padding-bottom:0; border-top-width:0; border-bottom-width:0; overflow:hidden; }
+  .lk .link { min-width:0; overflow:hidden; text-overflow:ellipsis; letter-spacing:-1.2px; width:auto; margin:3px 0; height:30px; line-height:26px; box-sizing:border-box; }   /* 모든 페이지 같은 크기 */
 
   /* 구역 */
   .card { position:relative; margin:0 14px 26px; }
@@ -172,7 +174,7 @@
 
   /* 🗺️ 지도 · 타임라인 */
   .tabs, .controls, .legend { display:flex; flex-wrap:wrap; gap:6px; justify-content:center; margin:10px 0; }
-  #tabs { display:grid; grid-template-columns:repeat(5, 1fr); } #tabs button { min-width:0; padding:2px 0; white-space:nowrap; }   /* Day 단추: 한 줄 5개, 같은 크기 */
+  #tabs { display:grid; grid-template-columns:repeat(5, 1fr); } #tabs button { min-width:0; padding:2px 0; white-space:nowrap; letter-spacing:-1px; }   /* Day 단추: 한 줄 5개, 같은 크기 */
   #map { height:32vh; min-height:200px; border:2px solid var(--pen); border-radius:10px; box-shadow:4px 4px 0 var(--pen-l); }
   .legend span { font-size:.95rem; color:var(--sub); display:flex; align-items:center; gap:4px; }
   .legend .br { flex-basis:100%; height:0; }   /* 택시·렌트카·비행기는 다음 줄 */
@@ -860,7 +862,7 @@ function route() {
   const [path, qs] = (location.hash.slice(1) || "/").split("?");
   const q = new URLSearchParams(qs || ""), p = path.split("/").filter(Boolean);
   scrollTo(0, 0);
-  rerender = null; document.body.classList.remove("lined"); document.body.style.backgroundPositionY = "";
+  rerender = null; document.body.classList.remove("lined", "tp52"); document.body.style.backgroundPositionY = "";
   if (p[0] === "auth") { syncStop(); return viewAuth(q); }
   if (!auth) { syncStop(); return viewLogin(); }           // 로그인해야 쓸 수 있어요
   if (p[0] === "join") { syncStop(); return viewJoin(p[1]); }
@@ -990,6 +992,7 @@ function topLinks(t, here) {
   if (here !== "prep") L.push(`<a class="link" href="#/trip/${t.id}">📋 준비 페이지 보기 click →</a>`);
   if (here !== "plan") L.push(`<a class="link" href="#/trip/${t.id}/plan">🗺️ 일자별 이동 지도 보기 click →</a>`);
   if (here !== "budget") L.push(`<a class="link" href="#/trip/${t.id}/budget">💰 가계부 보기 click →</a>`);
+  L.push(`<a class="link ghost" aria-hidden="true" tabindex="-1">🗺️ 일자별 이동 지도 보기 click →</a>`);   // 안 보이는 가장 긴 단추: 모든 페이지 같은 폭
   return `<div class="lk">${L.join("")}</div>`;     // 단추 길이를 가장 긴 것에 맞춤
 }
 // 준비·일정·가계부 공통 머리글: 찢긴 종이 안에 제목 · 기간/여행지 · 손글씨 · D-day · 참여자/초대 · 이동 단추
@@ -1066,7 +1069,7 @@ function alignLines() {
 addEventListener("resize", alignLines); document.fonts && document.fonts.ready.then(alignLines);
 function viewPrep(t) {
   rerender = () => viewPrep(t);
-  document.body.classList.add("lined");
+  document.body.classList.add("lined", "tp52");
   if (t.transports) { t.flights = t.transports.map(({ number, ...f }) => ({ ...f, company: [f.company, number].filter(Boolean).join(" ") })); delete t.transports; }   // 예전 형식 → 항공편으로 옮김
   t.flights = t.flights || []; t.trains = t.trains || []; save();
   const editing = viewPrep.editing || {};
@@ -1144,13 +1147,9 @@ function viewPrep(t) {
    ⚙️ 여행 설정 (여행명·나라·도시·날짜 바꾸기, 백업, 삭제) — 준비 페이지의 [여행지 변경]에서 열림
    ===================================================================== */
 function viewSettings(t) {
-  const n = nightsOf(t);
+  document.body.classList.add("tp52");
   app.innerHTML = `
-  <div class="top">
-    <h1><span class="brush">⚙️ 여행 설정</span></h1>
-    <span class="dates">${esc(t.name)} · ${esc(md(t.start))} - ${esc(md(t.end))} · ${n}박 ${n + 1}일<br>📍 ${esc(placeName(t))}</span>
-    ${topLinks(t, "settings")}
-  </div>
+  ${tripHead(t, "settings", `여행 설정 ${ART.scribble}`)}
   <section class="card" style="margin-top:30px">
     <h2><span class="no">1</span> <span class="t">여행 설정</span></h2>
     <form class="box f" id="set">
@@ -1270,6 +1269,7 @@ function km(a, b) {
 }
 
 function viewPlan(t, q) {
+  document.body.classList.add("tp52");
   const st = viewPlan.state = { view: q.get("day") ? t.days.findIndex(d => d.label === q.get("day")) : -1, editing: false, speed: 1 };
   const n = nightsOf(t);
   app.innerHTML = `
@@ -1581,6 +1581,7 @@ const PAYER_COLORS = ["#6f7fd6", "#f2a65a", "#9bcf7f", "#e88fb0", "#7cc6ea", "#c
 const won = n => (n < -0.5 ? "-" : "") + Math.round(Math.abs(n)).toLocaleString("ko-KR") + "원";
 
 function viewBudget(t, q) {
+  document.body.classList.add("tp52");
   const B = t.budget;
   for (const [c, r] of Object.entries(DEFAULT_RATES)) if (!(c in B.rates)) B.rates[c] = r;
   const [localCur, localRate] = COUNTRY_CUR[t.dest] || ["KRW", 1];   // 여행지 나라의 화폐를 기본으로
