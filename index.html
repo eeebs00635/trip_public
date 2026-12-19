@@ -39,12 +39,16 @@
   .torn.prep .dates { padding-right:0; margin-top:4px; white-space:nowrap; font-size:.92rem; }
   .torn.prep h1 { margin:0; }
   .torn.prep .stamp { top:6px; right:8px; transform:rotate(4deg) scale(.78); transform-origin:top right; }
-  .torn.prep h1 { padding-right:110px; } .torn.prep .dday { margin-left:24px; }
-  body.lined .links { margin-bottom:36px; }
-  body.lined .lk .link { margin:3px 0; height:30px; line-height:26px; box-sizing:border-box; }
+  .torn.prep h1 { padding-right:110px; } .torn.prep .dday { margin-left:12px; }
+  .torn .links, body.lined .torn .links { margin:14px 0 0; }
+  .torn .dd { display:inline-block; white-space:nowrap; vertical-align:middle; }   /* D-day + 종이비행기는 한 덩어리 */
+  .torn .dd .doodle-plane { position:static; display:inline-block; vertical-align:middle; width:70px; height:36px; margin-left:-2px; }
   body.lined .card { margin-bottom:36px; line-height:36px; }
   body.lined .card > h2 { height:36px; min-height:0; margin:0; padding-top:0; padding-bottom:0; flex-wrap:nowrap; line-height:36px; overflow:visible; }
   body.lined .card > h2 .act { line-height:24px; }
+  body.lined .card > h2 > * { position:relative; top:-8px; }   /* 제목 글자가 가로줄 위에 앉게 */
+  body.lined .note:has(dl) dt, body.lined .note:has(dl) dd { line-height:27px; }   /* 숙박 정보: 줄간격 좁게 (상자 높이는 alignLines가 36px 배수로) */
+  body.lined .note:has(dl) { padding-top:5px; }
   body.lined .chk { gap:10px; align-items:center; min-height:36px; line-height:36px; }
   body.lined .chk label { align-items:center; }
   body.lined .chk input[type=checkbox] { margin:0; }
@@ -84,9 +88,8 @@
   .stamp b { display:block; font-weight:400; font-size:.85rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .stamp span { display:block; font-size:.66rem; letter-spacing:2px; } .stamp small { display:block; font-size:.62rem; }
   .torn .doodle-plane { position:absolute; right:22px; bottom:40px; width:110px; height:56px; opacity:.8; }
-  .torn:has(.crew) .doodle-plane { bottom:92px; }   /* 참여자 줄이 생긴 만큼 위로: 여행 중 옆에 */
   .links { margin:0 14px 18px; }
-  .lk { display:grid; width:max-content; max-width:100%; } .lk .link { width:auto; }
+  .lk { display:grid; width:max-content; max-width:100%; } .lk .link { width:auto; margin:3px 0; height:30px; line-height:26px; box-sizing:border-box; }   /* 모든 페이지 같은 크기 */
 
   /* 구역 */
   .card { position:relative; margin:0 14px 26px; }
@@ -989,6 +992,20 @@ function topLinks(t, here) {
   if (here !== "budget") L.push(`<a class="link" href="#/trip/${t.id}/budget">💰 가계부 보기 click →</a>`);
   return `<div class="lk">${L.join("")}</div>`;     // 단추 길이를 가장 긴 것에 맞춤
 }
+// 준비·일정·가계부 공통 머리글: 찢긴 종이 안에 제목 · 기간/여행지 · 손글씨 · D-day · 참여자/초대 · 이동 단추
+function tripHead(t, here, script) {
+  const n = nightsOf(t);
+  return `<header class="torn prep">
+    ${stampHTML(t)}
+    <h1>${esc(t.name)}</h1>
+    <span class="dates">${esc(md(t.start))} - ${esc(md(t.end))} (${n}박 ${n + 1}일) · 📍 ${esc(placeName(t))}</span>
+    <span class="script">${script}</span>
+    ${here === "prep" ? `<span class="dd"><span class="dday">${ddayOf(t)}</span>${ART.plane}</span>
+    <div class="crew"><span id="members"></span><button class="kakao" id="share-send">💬 카카오톡 초대</button></div>` : ""}
+    <div class="links">${topLinks(t, here)}</div>
+  </header>`;
+}
+const headWire = t => { $("#share-send").onclick = () => shareLink(t); membersUI(t); };
 const stampHTML = t => `<div class="stamp"><b>${esc((t.city || t.dest || "").toUpperCase())}</b><span>✈ TRAVEL ✈</span><small>${esc(t.start.replace(/-/g, "."))}</small></div>`;
 
 const tm = v => v === ":" ? "" : v || "";
@@ -1041,7 +1058,9 @@ function timeMask(el) {
 }
 // 배경 가로줄(36px 간격)을 체크리스트 첫 줄 위치에 맞춰 옮김
 function alignLines() {
-  const r = document.body.classList.contains("lined") && $(".links");      // 첫 칸 위에서 30px 아래에 줄이 오게
+  const r = document.body.classList.contains("lined") && $(".card");      // 첫 칸 위에서 30px 아래에 줄이 오게
+  document.querySelectorAll("body.lined .note:has(dl)").forEach(n => {   // 숙박 상자 높이를 36px 배수로 → 아래 칸이 다시 줄에 맞음
+    n.style.paddingBottom = ""; const h = n.offsetHeight; n.style.paddingBottom = (Math.ceil(h / 36) * 36 - h) + "px"; });
   document.body.style.backgroundPositionY = r ? `${((Math.round(r.getBoundingClientRect().top + scrollY) - 6) % 36 + 36) % 36}px` : "";
 }
 addEventListener("resize", alignLines); document.fonts && document.fonts.ready.then(alignLines);
@@ -1070,16 +1089,7 @@ function viewPrep(t) {
         : (t[key].length ? t[key].map(render).join("") : `<div class="empty">아직 없어요. [✏️ 편집]을 눌러 추가하세요.</div>`)}
     </section>`;
   app.innerHTML = `
-  <header class="torn prep">
-    ${stampHTML(t)}
-    <h1>${esc(t.name)}</h1>
-    <span class="dates">${esc(md(t.start))} - ${esc(md(t.end))} (${n}박 ${n + 1}일) · 📍 ${esc(placeName(t))}</span>
-    <span class="script">체크리스트 ${ART.scribble}${ART.tick}</span>
-    <span class="dday">${ddayOf(t)}</span>
-    ${ART.plane}
-    <div class="crew"><span id="members"></span><button class="kakao" id="share-send">💬 카카오톡 초대</button></div>
-  </header>
-  <div class="links">${topLinks(t, "prep")}</div>
+  ${tripHead(t, "prep", `체크리스트 ${ART.scribble}${ART.tick}`)}
 
   <section class="card">
     <h2><span class="no">1</span> <span class="t">출발 전 체크</span> <small id="count"></small></h2>
@@ -1126,8 +1136,8 @@ function viewPrep(t) {
     if (b.dataset.rm) { const [k, i] = b.dataset.rm.split(":"); if (confirm("삭제할까요?")) { t[k].splice(+i, 1); save(); viewPrep(t); } return; }
     if (b.dataset.mv) { const [k, i, d] = b.dataset.mv.split(":"), a = t[k], j = +i + +d; if (j >= 0 && j < a.length) { a.splice(j, 0, a.splice(+i, 1)[0]); save(); viewPrep(t); } }
   };
-  $("#share-send").onclick = () => shareLink(t);
-  setSync(document.getElementById("sync").textContent.replace("☁️ ", "") || "연결 중…"); membersUI(t);
+  headWire(t);
+  setSync(document.getElementById("sync").textContent.replace("☁️ ", "") || "연결 중…");
 }
 
 /* =====================================================================
@@ -1263,12 +1273,7 @@ function viewPlan(t, q) {
   const st = viewPlan.state = { view: q.get("day") ? t.days.findIndex(d => d.label === q.get("day")) : -1, editing: false, speed: 1 };
   const n = nightsOf(t);
   app.innerHTML = `
-  <div class="top">
-    <h1><span class="brush">${esc(t.name)}</span></h1>
-    <span class="dates">${esc(md(t.start))} - ${esc(md(t.end))} · ${n}박 ${n + 1}일<br>📍 ${esc(placeName(t))}</span>
-    <span class="script">일자별 이동 동선 ✈</span>
-    ${topLinks(t, "plan")}
-  </div>
+  ${tripHead(t, "plan", `일자별 이동 동선 ${ART.scribble}`)}
   <section class="card" style="margin-top:30px"><h2><span class="no">1</span> <span class="t">날짜 선택</span></h2>${ART.suitcase}<div class="tabs" id="tabs"></div></section>
   <section class="card"><h2><span class="no">2</span> <span class="t">동선 지도</span></h2>${ART.bus}
     <div id="map"></div>
@@ -1591,11 +1596,7 @@ function viewBudget(t, q) {
     const r = +B.rates[showCur] || 1, v = krw / r;                // 엔·동처럼 단위가 작은 화폐는 소수점 없이
     return money(r < 50 ? Math.round(v) : Math.round(v * 100) / 100, showCur); };
   app.innerHTML = `
-  <div class="top">
-    <h1><span class="brush">💰 ${esc(t.name)} 가계부</span></h1>
-    <span class="script">우리가 쓴 돈 기록 ✍</span>
-    ${topLinks(t, "budget")}
-  </div>
+  ${tripHead(t, "budget", `우리가 쓴 돈 기록 ${ART.scribble}`)}
   <section class="card" id="add" style="margin-top:30px">
     <h2><span class="no">1</span> <span class="t">금액 추가</span></h2>${ART.ticket}
     <button class="main" id="open-add">➕ 금액 추가</button>
