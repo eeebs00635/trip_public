@@ -178,7 +178,9 @@
   .route div:last-child { text-align:right; }
   .route small { display:block; font-family:"Gaegu",sans-serif; font-size:.95rem; color:var(--sub); }
   dl { display:grid; grid-template-columns:auto 1fr; gap:0 14px; margin:0; }
-  dt { color:var(--sub); } dd { margin:0; overflow-wrap:anywhere; }
+  dt { color:var(--sub); }
+  dl .io { grid-column:1 / -1; display:grid; grid-template-columns:1fr 1fr; gap:14px; } dl .io i { font-style:normal; color:var(--sub); margin-right:14px; }   /* 체크인·체크아웃 한 줄 반반 */
+  body.lined .note:has(dl) .io { line-height:27px; } dd { margin:0; overflow-wrap:anywhere; }
   .ef { display:grid; grid-template-columns:80px 1fr; gap:6px; align-items:center; margin-bottom:6px; font-size:.95rem; color:var(--sub); }
 
   /* 🗺️ 지도 · 타임라인 */
@@ -1052,9 +1054,10 @@ const hotelMap = h => "https://www.google.com/maps/search/?api=1&query=" + encod
 const hotelView = h => {
   const nights = h.inDate && h.outDate ? Math.round((parseISO(h.outDate) - parseISO(h.inDate)) / 864e5) : null;
   const period = h.inDate || h.outDate ? `${md(h.inDate)} ~ ${md(h.outDate)}${nights > 0 ? ` (${nights}박)` : ""}` : h.period || "";
-  const rows = [["기간", period], ["숙소명", h.name], ["객실", h.room], ["조식", h.breakfast], ["체크인", tm(h.checkIn)], ["체크아웃", tm(h.checkOut)],
-    ["일정 추가", [h.goOut && "아침 출발", h.comeIn && "저녁 도착"].filter(Boolean).join(" · ")]];
+  const rows = [["기간", period], ["숙소명", h.name], ["객실", h.room], ["조식", h.breakfast], ];   // 일정 추가(아침 출발·저녁 도착)는 편집할 때만 보여줌
+  const io = [["체크인", tm(h.checkIn)], ["체크아웃", tm(h.checkOut)]].filter(([, v]) => v);
   return `<div class="note"><dl>${rows.map(([k, v]) => v ? `<dt>${k}</dt><dd>${esc(v)}</dd>` : "").join("")}
+    ${io.length ? `<div class="io">${io.map(([k, v]) => `<span><i>${k}</i>${esc(v)}</span>`).join("")}</div>` : ""}
     ${h.address || h.name ? `<dt>주소</dt><dd>${esc(h.address)} <a class="lnk" href="${hotelMap(h)}" target="_blank" rel="noopener">🗺️ 지도</a></dd>` : ""}</dl>
     ${h.note ? `<div class="hint">📝 ${esc(h.note)}</div>` : ""}</div>`;
 };
