@@ -682,7 +682,10 @@ function toRaw(t) {
 }
 const lastKey = code => "travel-note:sync:" + code;
 const sync = { t: null, es: null, mirror: undefined, last: {}, timer: 0, retry: 0 };
-function setSync(msg) { const b = document.getElementById("sync"); b.hidden = !sync.t; b.textContent = "☁️ " + msg; const s = document.getElementById("share-state"); if (s) s.textContent = msg; }
+let syncHide;
+function setSync(msg) {        // 정상(✅)이면 2초만 보였다가 숨김 — 연결 중·오프라인·오류는 계속 보임
+  const b = document.getElementById("sync"); b.hidden = !sync.t; b.textContent = "☁️ " + msg;
+  clearTimeout(syncHide); if (msg.startsWith("✅")) syncHide = setTimeout(() => { b.hidden = true; }, 2000); const s = document.getElementById("share-state"); if (s) s.textContent = msg; }
 async function syncStart(t, again) {
   if (sync.t === t && !again) return;
   if (!again) syncStop();
