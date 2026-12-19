@@ -64,8 +64,8 @@
   body.lined .empty { padding:0; line-height:36px; }
   body.lined .note { margin:0; padding:0 12px; border:0; outline:1.8px dashed #b8c1ee; outline-offset:-1px; border-radius:10px; line-height:36px; }
   body.lined .note .tag, body.lined .note .hint, body.lined dt, body.lined dd { line-height:36px; }
-  body.lined .note .tag { line-height:26px; padding-top:4px; }   /* 항공·기차: 가는 편 / 시간 / 장소 줄간격 좁게 (상자 높이는 alignLines가 36px 배수로) */
-  body.lined .route { line-height:30px; gap:0 8px; } body.lined .route span { line-height:30px; } body.lined .route small { line-height:22px; }
+  body.lined .note .tag { line-height:22px; padding-top:2px; }   /* 24 + 28 + 20 = 72px → 빈 공간 없이 배경 줄 두 칸 */   /* 항공·기차: 가는 편 / 시간 / 장소 줄간격 좁게 (상자 높이는 alignLines가 36px 배수로) */
+  body.lined .route { line-height:28px; gap:0 8px; } body.lined .route span { line-height:28px; } body.lined .route small { line-height:20px; }
   body.lined .lnk { line-height:22px; margin:0; vertical-align:middle; }
   body.lined .card.btns .link { margin:3px 0; height:30px; line-height:26px; box-sizing:border-box; }
   a { color:var(--pen); }
@@ -261,7 +261,7 @@
   .ed-add { width:100%; border-style:dashed; margin-bottom:8px; }
   body.lined .ed-add { height:36px; margin:0; padding:0; line-height:30px; box-sizing:border-box; }
   body.lined .note .btns { margin:0; height:36px; align-items:center; } body.lined .note .btns button { line-height:24px; }
-  body.lined .route > div { min-height:52px; } body.lined .note + .note { margin-top:0; }
+  body.lined .route > div { min-height:48px; } body.lined .note + .note { margin-top:0; }
   .bad { border-color:#d62828 !important; background:#fff5f5 !important; }
   .bar { position:sticky; bottom:0; z-index:1000; display:flex; flex-wrap:wrap; gap:8px; justify-content:center; padding:10px; background:#fbfbf8ee; border-top:2px dashed var(--pen-l); }
 
@@ -937,7 +937,7 @@ addEventListener("hashchange", route);
    ===================================================================== */
 const tripCards = () => trips.length ? [...trips].sort((a, b) => a.start.localeCompare(b.start)).map(t => `
       <a class="trip" href="#/trip/${t.id}"><b>${esc(t.name)}</b><span class="dd">${ddayOf(t)}</span>
-        <small>📍 ${esc(placeName(t))} · ${esc(md(t.start))} - ${esc(md(t.end))}<br>${nightsOf(t)}박 ${nightsOf(t) + 1}일</small></a>`).join("")
+        <small>📍 ${esc(placeName(t))}<br>${esc(t.start.replace(/-/g, "."))}-${esc(t.end.replace(/-/g, "."))}</small></a>`).join("")
   : `<div class="box empty">아직 여행이 없어요. 아래에서 새 여행을 만들어 보세요.</div>`;
 function viewHome() {
   document.title = "나의 여행 노트";
