@@ -168,7 +168,8 @@
   .note .period { grid-template-columns:1fr auto; gap:4px 8px; } .note .period b { grid-row:1; grid-column:2; } .note .period input:last-child { grid-column:1; }   /* 숙박 기간: 시작일 ~ / 끝일 */
   input[type=date]::-webkit-date-and-time-value { text-align:left; }
   .card > h2:has(.acts) { padding-right:0; } .card > h2:has(.acts) .t { white-space:nowrap; }   /* 제목은 한 줄, 단추는 오른쪽 끝 */
-  .trans-pick { justify-content:flex-end; margin:0 0 6px; } body.lined .trans-pick { height:36px; margin:0; align-items:center; }
+  .sub-h { font-family:"Do Hyeon", sans-serif; font-size:1.05em; color:#4a5bb8; line-height:36px; height:36px; margin:0; }
+  .trans-pick { justify-content:flex-end; margin:0 0 6px; } body.lined .trans-pick { height:72px; margin:0; align-items:center; }   /* 줄 2칸: 아래 일정과 띄움 */
   .card > h2 .acts { margin-left:auto; display:flex; gap:6px; flex:none; } .card > h2 .acts button { line-height:24px; }
   .note.pickable { position:relative; margin-left:34px !important; margin-right:34px !important; cursor:pointer; } .note.pickable:active { background:#eef0fb; } .note.pickable.dragging { opacity:.6; }
   .note.pickable { font-size:.88em; } .note.pickable .tag { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }   /* 좁아진 만큼 글자도 작게 */
@@ -1034,8 +1035,8 @@ function viewHome() {
    ===================================================================== */
 const LABELS = { label: "구분", date: "날짜", company: "항공·회사", number: "편명", from: "출발지", fromTime: "출발 시간", to: "도착지", toTime: "도착 시간", seat: "좌석",
   period: "기간", name: "이름", room: "객실", breakfast: "조식", checkIn: "체크인", checkOut: "체크아웃", address: "주소", note: "메모" };
-const RIDE = { label: "가는 편", date: "", company: "", from: "", fromTime: ":", to: "", toTime: ":", seat: "" };
-const FLIGHT = { label: "가는 편", date: "", from: "", company: "", fromTime: ":", to: "", toTime: ":", seat: "" };   // 항공편: 출발지 다음에 편명
+const RIDE = { label: "가는 편", date: "", company: "", from: "", fromTime: ":", to: "", toTime: ":" };
+const FLIGHT = { label: "가는 편", date: "", from: "", company: "", fromTime: ":", to: "", toTime: ":" };   // 항공편: 출발지 다음에 편명
 const TEMPLATES = { flights: FLIGHT, trains: RIDE, buses: RIDE,
   hotels: { inDate: "", outDate: "", name: "", room: "", breakfast: "", checkIn: ":", checkOut: ":", address: "", note: "" } };
 
@@ -1123,7 +1124,7 @@ async function hotelFind(t, i) {
 }
 // 🔎 항공편 정보: 구글에서 편명을 검색하면 출발·도착 시간표가 나와요
 const flightSearch = no => { const m = no.match(/\b([A-Z0-9]{2})\s?(\d{1,4})\b/i); return "https://www.google.com/search?q=" + encodeURIComponent((m ? (m[1] + m[2]).toUpperCase() : no.trim()) + " 항공편"); };
-const ride = icon => f => `<div class="note"><div class="tag">${icon} ${esc(f.label)} · ${esc(/^\d{4}-/.test(f.date) ? md(f.date) : f.date)} ${esc(f.company)} ${f.seat ? "· 좌석 " + esc(f.seat) : ""}</div>
+const ride = icon => f => `<div class="note"><div class="tag">${icon} ${esc(f.label)} · ${esc(/^\d{4}-/.test(f.date) ? md(f.date) : f.date)} ${esc(f.company)}</div>
   <div class="route"><div>${esc(tm(f.fromTime))}<small>${esc(f.from)}</small></div><span>→</span><div>${esc(tm(f.toTime))}<small>${esc(f.to)}</small></div></div></div>`;
 // 시간 칸: 숫자만 입력하면 24시간 HH:MM으로 맞춰 줌 (예: 0930 → 09:30)
 function timeMask(el) {
@@ -1173,14 +1174,15 @@ function viewPrep(t) {
           return `<label class="ef"><span>${name}</span>${input}</label>`; }).join("")}
           <div class="btns" style="justify-content:flex-end"><button class="small danger" data-rm="${key}:${i}">삭제</button><button class="small main" data-edit="${key}:${i}">💾 저장</button></div></div>`; };
   const head = (no, title, sel, has, newBtn) => `<h2><span class="no">${no}</span> <span class="t">${title}</span><span class="acts">${newBtn}${has ? `<button class="small ${editing["sel:" + sel] ? "main" : ""}" data-sel="${sel}">${editing["sel:" + sel] ? "✔ 완료" : "✏️ 수정"}</button>` : ""}</span></h2>`;
-  const TR = { flights: ride("✈️"), trains: ride("🚆"), buses: ride("🚌") };
+  const TR = { flights: ride(""), trains: ride(""), buses: ride("") };   // 아이콘은 소제목(✈️ 항공 등)에만
   const trans = ["flights", "trains", "buses"].flatMap(k => t[k].map((it, i) => ({ k, i, at: (it.date || "") + " " + (goodTime(it.fromTime) ? it.fromTime : "99") })))
     .sort((a, b) => a.at < b.at ? -1 : a.at > b.at ? 1 : 0);   // 항공·기차·버스를 날짜·시간 순으로 한 칸에 (입력한 것만 보임)
   const transSection = `
     <section class="card">
       ${head(2, "교통", "trans", trans.length, `<button class="small" data-addtrans>＋ 추가</button>`)}
       ${editing.addTrans ? `<div class="chips trans-pick"><button class="small" data-new="flights">✈️ 항공</button><button class="small" data-new="trains">🚆 기차</button><button class="small" data-new="buses">🚌 버스</button></div>` : ""}
-      ${trans.map(x => item(x.k, x.i, TR[x.k])).join("")}
+      ${[["flights", "✈️ 항공"], ["trains", "🚆 기차"], ["buses", "🚌 버스"]].map(([k, name]) => {   // 항공 → 기차 → 버스 순, 입력한 것만
+        const xs = trans.filter(x => x.k === k); return xs.length ? `<div class="sub-h">${name}</div>${xs.map(x => item(x.k, x.i, TR[x.k])).join("")}` : ""; }).join("")}
     </section>`;
   const hotelSection = `
     <section class="card">
