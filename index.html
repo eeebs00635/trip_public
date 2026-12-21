@@ -204,7 +204,8 @@
   .pin-top { position:sticky; top:0; z-index:900; padding:4px 14px 8px; background:var(--paper); }
   .pin-top.stuck { box-shadow:0 6px 8px -6px #0000002e; border-bottom:1.5px dashed var(--pen-l); }
   .pin-top #map { transition:height .2s; } .pin-top.stuck #map { height:170px; min-height:0; }   /* 고정되면 지도 작게 */
-  #list li { scroll-margin-top:300px; } #stop-form { margin:8px 0; }
+  #list li { scroll-margin-top:300px; }
+  #list li .bd small { display:none; } #list li.now .bd small { display:block; }   /* 메모는 일정을 눌렀을 때만 */ #stop-form { margin:8px 0; }
   #list.editing li { grid-template-columns:auto 52px 24px 1fr auto; } .pick { width:20px; height:20px; margin:0 4px 0 0; accent-color:var(--pen); }
   .drag { cursor:grab; touch-action:none; user-select:none; font-size:1.4rem; color:var(--sub); padding:0 6px; align-self:center; } li.dragging { opacity:.6; background:#eef0fb; }
   .tabs, .controls, .legend { display:flex; flex-wrap:wrap; gap:6px; justify-content:center; margin:10px 0; }
@@ -1490,7 +1491,7 @@ function viewPlan(t, q) {
     }
     const li = e.target.closest("li"); if (!li || e.target.closest("a") || e.target.closest(".food")) return;
     const m = markers[li.dataset.k]; map.flyTo(m.getLatLng(), 15); m.openPopup();
-    $$("li").forEach(x => x.classList.toggle("now", x === li));
+    const was = li.classList.contains("now"); $$("li").forEach(x => x.classList.toggle("now", x === li && !was));   // 다시 누르면 메모 접기
     showFood(li, m.stop, m.day);
   };
   async function showFood(li, s, day) {
@@ -1572,6 +1573,9 @@ function viewPlan(t, q) {
     };
     document.addEventListener("pointermove", move); document.addEventListener("pointerup", up); document.addEventListener("pointercancel", up);   // 끄는 동안 줄이 옮겨져도 계속 따라가게 문서 전체에서 받음
   };
+  let tidy = false;                                  // 예전 추천 메모의 현지어 이름(· お台場海浜公園 등) 지우기
+  t.days.forEach(d => d.stops.forEach(x => { const m = /^(✨ 추천 · [^·]+?) · .+$/.exec(x.note || ""); if (m) { x.note = m[1]; tidy = true; } }));
+  if (tidy) save();
   rerender = viewPlan.redraw = () => { tabs(); draw(); };
   tabs(); draw();
   autoSync(t).then(ch => { if (ch) { save(); if (viewPlan.state === st && !st.editing && app.contains(layer._map && layer._map.getContainer())) draw(); } });   // 숙박·항공·기차를 일정에 넣기
@@ -1695,7 +1699,7 @@ async function recommendTrip(t, btn, only) {      // only: 보고 있는 날만 
       const { i, slots } = target[k], d = t.days[i];
       route.forEach((x, j) => {
         const prev = route[j - 1], st = { time: slots[j], name: x.name, lat: +x.lat, lng: +x.lng,
-          mode: prev ? (km(prev, x) < 1.5 ? "walk" : "bus") : "", note: `✨ 추천 · ${x.kind}${x.local && x.local !== x.name ? " · " + x.local : ""}` };
+          mode: prev ? (km(prev, x) < 1.5 ? "walk" : "bus") : "", note: `✨ 추천 · ${x.kind}` };
         const at = d.stops.findIndex(y => goodTime(y.time) && y.time > st.time); d.stops.splice(at < 0 ? d.stops.length : at, 0, st);   // 시간 순서 자리에
         added++;
       });
