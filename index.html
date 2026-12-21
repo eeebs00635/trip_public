@@ -1812,7 +1812,7 @@ function viewBudget(t, q) {
       <label>금액</label><div class="row2"><select id="cur">${Object.keys(B.rates).map(c => `<option>${c}</option>`).join("")}</select>
         <input id="amount" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0"></div>
       <label>결제 수단</label><div class="chips"><label><input type="radio" name="method" value="카드" checked>💳 카드</label><label><input type="radio" name="method" value="현금">💵 현금</label></div>
-      <label>결제자</label><div class="row2"><div class="payck" id="payer"></div><button type="button" id="add-payer">＋ 결제자 추가</button></div>
+      <label>결제자</label><div><div class="payck" id="payer"></div><button type="button" class="small" id="add-payer" style="margin-top:6px">＋ 결제자 추가</button></div>
       <label>첨부파일</label><div><input id="files" type="file" multiple accept="image/*,application/pdf"><div class="hint">🔒 영수증은 이 기기에만 보관돼요. 사진은 자동으로 줄여서 저장해요.</div></div>
       <label>메모</label><input id="memo" placeholder="예: 저녁 2인">
       <span></span><div><div class="btn3"><button class="main" type="submit" id="save">💾 저장</button><button type="button" class="danger" id="del-item" hidden>🗑 삭제</button><button type="button" id="close-add">✖ 닫기</button></div><div class="msg" id="msg"></div></div>
