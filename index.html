@@ -1876,7 +1876,6 @@ function viewBudget(t, q) {
     const bal = names.map(p => ({ p, v: paid[p] - share })), give = bal.filter(b => b.v < -0.5).sort((a, b) => a.v - b.v), get = bal.filter(b => b.v > 0.5).sort((a, b) => b.v - a.v), tx = [];
     for (let i = 0, j = 0; i < give.length && j < get.length;) { const m = Math.min(-give[i].v, get[j].v); tx.push([give[i].p, get[j].p, m]); give[i].v += m; get[j].v -= m; if (give[i].v > -0.5) i++; if (get[j].v < 0.5) j++; }
     $("#settle").innerHTML = `<p>${view === "전체" ? "전체" : esc(view)} 합계 <b>${won(total)}</b> ÷ ${names.length}명 = 1인당 <b style="color:var(--pen-d)">${won(share)}</b></p>` +
-      (scoped().some(it => it.payer.includes(", ")) ? `<p>· 여럿이 함께 낸 돈은 그 사람들이 똑같이 나눠 낸 것으로 계산했어요.</p>` : "") +
       names.map(p => `<p>· ${esc(p)}: ${won(paid[p])} 결제 (${paid[p] - share >= 0 ? "+" : ""}${won(paid[p] - share)})</p>`).join("") +
       (tx.length ? tx.map(([a, b, m]) => `<div class="tx">💸 ${esc(a)} → ${esc(b)} : ${won(m)} 보내기</div>`).join("") : `<div class="tx">✅ 서로 주고받을 돈이 없어요.</div>`) +
       (names.length < 2 ? `<p class="hint">결제자가 1명이에요. 준비 페이지에서 일행을 초대하면 결제자로 자동 추가돼요.</p>` : "") +
