@@ -168,6 +168,7 @@
   .note .period { grid-template-columns:1fr auto; gap:4px 8px; } .note .period b { grid-row:1; grid-column:2; } .note .period input:last-child { grid-column:1; }   /* 숙박 기간: 시작일 ~ / 끝일 */
   input[type=date]::-webkit-date-and-time-value { text-align:left; }
   .card > h2:has(.acts) { padding-right:0; } .card > h2:has(.acts) .t { white-space:nowrap; }   /* 제목은 한 줄, 단추는 오른쪽 끝 */
+  .trans-pick { justify-content:flex-end; margin:0 0 6px; } body.lined .trans-pick { height:36px; margin:0; align-items:center; }
   .card > h2 .acts { margin-left:auto; display:flex; gap:6px; flex:none; } .card > h2 .acts button { line-height:24px; }
   .note.pickable { position:relative; margin-left:34px !important; margin-right:34px !important; cursor:pointer; } .note.pickable:active { background:#eef0fb; } .note.pickable.dragging { opacity:.6; }
   .note.pickable { font-size:.88em; } .note.pickable .tag { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }   /* 좁아진 만큼 글자도 작게 */
@@ -544,7 +545,7 @@ const COUNTRY_CUR = { 일본: ["JPY", 9.5], 베트남: ["VND", 0.055], 태국: [
 function newTrip({ name, dest, city, start, end, withChecklist }) {
   const t = { id: uid(), name, dest, city, start, end, created: Date.now(), center: null,
     checklist: withChecklist ? DEFAULT_CHECKLIST.map(text => ({ text, done: false })) : [],
-    flights: [], trains: [], hotels: [], days: [],
+    flights: [], trains: [], buses: [], hotels: [], days: [],
     budget: { base: "KRW", rates: { ...DEFAULT_RATES }, payers: [myName() || "나"], items: [] } };   // 결제자는 내 이름부터
   t.days = makeDays(t);
   return t;
@@ -664,10 +665,10 @@ async function viewAuth(q) {                      // #/auth?token=…
    - 참여자는 모두 같은 권한(보기·고치기·초대). 서버에서 여행을 지우는 것만 만든 사람이 할 수 있어요.
    - 구역(체크리스트·항공·기차·숙박·일정·가계부 항목 하나하나) 단위로 바뀐 것만 올림
    ===================================================================== */
-const SECTIONS = ["name", "dest", "city", "start", "end", "center", "checklist", "flights", "trains", "hotels", "days"];
+const SECTIONS = ["name", "dest", "city", "start", "end", "center", "checklist", "flights", "trains", "buses", "hotels", "days"];
 const listOf = v => Array.isArray(v) ? v.filter(x => x != null) : v ? Object.values(v) : [];
 function norm(k, v) {                       // 서버는 빈 목록·빈 값을 지우므로 기본값으로 맞춤
-  if (["checklist", "flights", "trains", "hotels"].includes(k)) return listOf(v);
+  if (["checklist", "flights", "trains", "buses", "hotels"].includes(k)) return listOf(v);
   if (k === "days") return listOf(v).map(d => ({ ...d, stops: listOf(d.stops) }));
   if (k === "budget/payers") return listOf(v).length ? listOf(v) : ["나"];
   if (k === "budget/rates") return v || { KRW: 1 };
@@ -1035,7 +1036,7 @@ const LABELS = { label: "구분", date: "날짜", company: "항공·회사", num
   period: "기간", name: "이름", room: "객실", breakfast: "조식", checkIn: "체크인", checkOut: "체크아웃", address: "주소", note: "메모" };
 const RIDE = { label: "가는 편", date: "", company: "", from: "", fromTime: ":", to: "", toTime: ":", seat: "" };
 const FLIGHT = { label: "가는 편", date: "", from: "", company: "", fromTime: ":", to: "", toTime: ":", seat: "" };   // 항공편: 출발지 다음에 편명
-const TEMPLATES = { flights: FLIGHT, trains: RIDE,
+const TEMPLATES = { flights: FLIGHT, trains: RIDE, buses: RIDE,
   hotels: { inDate: "", outDate: "", name: "", room: "", breakfast: "", checkIn: ":", checkOut: ":", address: "", note: "" } };
 
 function topLinks(t, here) {
@@ -1098,7 +1099,7 @@ const hotelResults = {}, spotResults = {};
 // ✈️🚆 출발지·도착지 📍 찾기 (숙소 찾기와 같은 방식)
 async function spotFind(t, key, i, f, auto) {      // auto: 입력 후 자동 검색 → 첫 결과를 조용히 일정 위치로 씀
   const o = t[key][i], id = `${key}-${i}-${f}`, box = app.querySelector("#pres-" + id); if (!box) return;
-  const q = placeLabel(o[f], key === "flights" ? "f" : "r");
+  const q = placeLabel(o[f], { flights: "f", trains: "r", buses: "b" }[key]);
   if (!q) { box.textContent = "이름을 먼저 적어 주세요."; return; }
   box.textContent = auto ? "" : "지도에서 찾는 중…";
   try {
@@ -1154,27 +1155,37 @@ function viewPrep(t) {
   rerender = () => viewPrep(t);
   document.body.classList.add("lined", "tp52");
   if (t.transports) { t.flights = t.transports.map(({ number, ...f }) => ({ ...f, company: [f.company, number].filter(Boolean).join(" ") })); delete t.transports; }   // 예전 형식 → 항공편으로 옮김
-  t.flights = t.flights || []; t.trains = t.trains || []; save();
+  t.flights = t.flights || []; t.trains = t.trains || []; t.buses = t.buses || []; save();
   const editing = viewPrep.editing || {};
   const n = nightsOf(t);
-  const listSection = (key, no, title, render) => `
-    <section class="card">
-      <h2><span class="no">${no}</span> <span class="t">${title}</span><span class="acts"><button class="small" data-new="${key}">＋ 추가</button>${t[key].length ? `<button class="small ${editing["sel:" + key] ? "main" : ""}" data-sel="${key}">${editing["sel:" + key] ? "✔ 완료" : "✏️ 수정"}</button>` : ""}</span></h2>
-      ${t[key].map((it, i) => !editing[key + ":" + i]       // 보기 / [✏️ 수정]을 누르면 ☐ 체크 → 고를 항목을 누르면 입력 칸 + [💾 저장]
-        ? (editing["sel:" + key] ? render(it).replace('<div class="note">', `<div class="note pickable" data-pick="${key}:${i}"><input type="checkbox" class="pick-note" tabindex="-1"><span class="drag" title="끌어서 순서 바꾸기">☰</span>`) : render(it))
+  const item = (key, i, render) => { const it = t[key][i]; return !editing[key + ":" + i]       // 보기 / [✏️ 수정]을 누르면 ☐ 체크 → 고를 항목을 누르면 입력 칸 + [💾 저장]
+        ? (editing["sel:" + (key === "hotels" ? key : "trans")] ? render(it).replace('<div class="note">', `<div class="note pickable" data-pick="${key}:${i}"><input type="checkbox" class="pick-note" tabindex="-1">${key === "hotels" ? `<span class="drag" title="끌어서 순서 바꾸기">☰</span>` : ""}`) : render(it))
         : `<div class="note">${key === "hotels" ? hotelEdit(it, i) : Object.keys(TEMPLATES[key]).map(k => {
           const v = it[k] ?? "", at = `data-k="${key}" data-i="${i}" data-f="${k}"`;
-          const name = k === "company" ? (key === "flights" ? "항공편" : key === "trains" ? "기차명" : LABELS[k]) : LABELS[k];
+          const name = k === "company" ? ({ flights: "항공편", trains: "기차명", buses: "버스명" }[key] || LABELS[k]) : LABELS[k];
           const input = k === "label" && key !== "hotels" ? `<select ${at}>${["가는 편", "오는 편"].map(o => `<option ${o === v ? "selected" : ""}>${o}</option>`).join("")}</select>`
             : k === "date" ? `<input type="date" ${at} value="${esc(v)}">`
             : /Time$/.test(k) ? `<input ${at} data-time inputmode="numeric" maxlength="5" placeholder="00:00" value="${esc(v || ":")}">`
-            : (k === "from" || k === "to") ? `<div class="hrow"><input ${at} value="${esc(v)}" placeholder="${key === "flights" ? "예: 인천공항" : "예: 도쿄역"}"><button type="button" class="small" data-pfind="${key}:${i}:${k}">📍 찾기</button></div>
+            : (k === "from" || k === "to") ? `<div class="hrow"><input ${at} value="${esc(v)}" placeholder="${{ flights: "예: 인천공항", trains: "예: 도쿄역", buses: "예: 신주쿠 버스터미널" }[key]}"><button type="button" class="small" data-pfind="${key}:${i}:${k}">📍 찾기</button></div>
                 <div class="ed-results" id="pres-${key}-${i}-${k}"></div>`
             : key === "flights" && k === "company" ? `<div class="hrow"><input ${at} value="${esc(v)}" placeholder="예: KE703"><button type="button" class="small" data-fsearch="${i}">🔎 정보 보기</button></div>`
             : `<input ${at} value="${esc(v)}">`;
           return `<label class="ef"><span>${name}</span>${input}</label>`; }).join("")}
-          <div class="btns" style="justify-content:flex-end"><button class="small danger" data-rm="${key}:${i}">삭제</button><button class="small main" data-edit="${key}:${i}">💾 저장</button></div></div>`).join("")}
-
+          <div class="btns" style="justify-content:flex-end"><button class="small danger" data-rm="${key}:${i}">삭제</button><button class="small main" data-edit="${key}:${i}">💾 저장</button></div></div>`; };
+  const head = (no, title, sel, has, newBtn) => `<h2><span class="no">${no}</span> <span class="t">${title}</span><span class="acts">${newBtn}${has ? `<button class="small ${editing["sel:" + sel] ? "main" : ""}" data-sel="${sel}">${editing["sel:" + sel] ? "✔ 완료" : "✏️ 수정"}</button>` : ""}</span></h2>`;
+  const TR = { flights: ride("✈️"), trains: ride("🚆"), buses: ride("🚌") };
+  const trans = ["flights", "trains", "buses"].flatMap(k => t[k].map((it, i) => ({ k, i, at: (it.date || "") + " " + (goodTime(it.fromTime) ? it.fromTime : "99") })))
+    .sort((a, b) => a.at < b.at ? -1 : a.at > b.at ? 1 : 0);   // 항공·기차·버스를 날짜·시간 순으로 한 칸에 (입력한 것만 보임)
+  const transSection = `
+    <section class="card">
+      ${head(2, "교통", "trans", trans.length, `<button class="small" data-addtrans>＋ 추가</button>`)}
+      ${editing.addTrans ? `<div class="chips trans-pick"><button class="small" data-new="flights">✈️ 항공</button><button class="small" data-new="trains">🚆 기차</button><button class="small" data-new="buses">🚌 버스</button></div>` : ""}
+      ${trans.map(x => item(x.k, x.i, TR[x.k])).join("")}
+    </section>`;
+  const hotelSection = `
+    <section class="card">
+      ${head(3, "숙박", "hotels", t.hotels.length, `<button class="small" data-new="hotels">＋ 추가</button>`)}
+      ${t.hotels.map((_, i) => item("hotels", i, hotelView)).join("")}
     </section>`;
   app.innerHTML = `
   ${tripHead(t, "prep", `체크리스트 ${ART.scribble}${ART.tick}`)}
@@ -1185,9 +1196,8 @@ function viewPrep(t) {
       <button class="small x" data-cx="${i}" title="삭제">✕</button></div>`).join("")}</div>
     <form class="addrow" id="chk-add"><input id="chk-text" placeholder="작성 후 [추가]를 누르세요"><button class="main">＋ 추가</button></form>
   </section>
-  ${listSection("flights", 2, "항공", ride("✈️"))}
-  ${listSection("trains", 3, "기차", ride("🚆"))}
-  ${listSection("hotels", 4, "숙박", hotelView)}
+  ${transSection}
+  ${hotelSection}
 
   <div class="card btns"><a class="link" href="#/trip/${t.id}/settings">⚙️ 여행지 변경 click →</a></div>
   <div class="foot">${ART.camera}${stampHTML(t)}</div>`;
@@ -1200,11 +1210,11 @@ function viewPrep(t) {
   alignLines();
   app.oninput = e => { const d = e.target.dataset; if ("time" in d) timeMask(e.target); if (d.k) { const o = t[d.k][d.i]; o[d.f] = e.target.type === "checkbox" ? e.target.checked : e.target.value;
     if (d.k === "hotels" && (d.f === "name" || d.f === "address")) { o.lat = ""; o.lng = ""; }
-    if ((d.k === "flights" || d.k === "trains") && (d.f === "from" || d.f === "to")) { o[d.f + "Lat"] = ""; o[d.f + "Lng"] = ""; }
+    if (["flights", "trains", "buses"].includes(d.k) && (d.f === "from" || d.f === "to")) { o[d.f + "Lat"] = ""; o[d.f + "Lng"] = ""; }
     if (d.f === "inDate" || d.f === "outDate") { const ps = e.target.parentElement.querySelectorAll("input"); ps.forEach(x => x.classList.toggle("bad", !!(o.inDate && o.outDate && o.outDate < o.inDate))); }
     save(); } };
   app.onchange = e => { const d = e.target.dataset; if (d.k === "hotels" && d.f === "name" && e.target.value.trim()) hotelFind(t, +d.i);
-    if ((d.k === "flights" || d.k === "trains") && (d.f === "from" || d.f === "to") && e.target.value.trim()) spotFind(t, d.k, +d.i, d.f, true); };
+    if (["flights", "trains", "buses"].includes(d.k) && (d.f === "from" || d.f === "to") && e.target.value.trim()) spotFind(t, d.k, +d.i, d.f, true); };
   app.onpointerdown = e => {                       // ☰ 끌어서 항공·기차·숙박 순서 바꾸기
     const h = e.target.closest(".note .drag"); if (!h) return;
     e.preventDefault(); const n = h.closest(".note"), box = n.parentElement, key = n.dataset.pick.split(":")[0]; n.classList.add("dragging");
@@ -1222,7 +1232,7 @@ function viewPrep(t) {
   app.onclick = e => {
     const pk = e.target.closest("[data-pick]");
     if (pk && !e.target.closest("a, .drag")) {               // 수정할 항목 고르기 → 그 항목 입력 칸 열기
-      const [k, i] = pk.dataset.pick.split(":"); viewPrep.editing = { ...editing, ["sel:" + k]: false, [k + ":" + i]: true }; return viewPrep(t);
+      const [k, i] = pk.dataset.pick.split(":"); viewPrep.editing = { ...editing, ["sel:" + (k === "hotels" ? k : "trans")]: false, [k + ":" + i]: true }; return viewPrep(t);
     }
     const b = e.target.closest("button"); if (!b) return;
     if (b.dataset.fsearch) {
@@ -1244,7 +1254,8 @@ function viewPrep(t) {
       app.querySelector(`[data-k=hotels][data-i="${i}"][data-f=address]`).value = p.display_name;
       app.querySelector("#hres-" + i).textContent = ""; return;
     }
-    const edits = (k, i) => { const e = Object.fromEntries(Object.entries(editing).filter(([x]) => !x.startsWith(k + ":"))); if (i != null) e[k + ":" + i] = true; viewPrep.editing = e; };
+    const edits = (k, i) => { const e = Object.fromEntries(Object.entries(editing).filter(([x]) => !x.startsWith(k + ":") && x !== "addTrans")); if (i != null) e[k + ":" + i] = true; viewPrep.editing = e; };
+    if ("addtrans" in b.dataset) { viewPrep.editing = { ...editing, addTrans: !editing.addTrans }; return viewPrep(t); }   // ＋ 추가 → 항공·기차·버스 고르기
     if (b.dataset.edit) { viewPrep.editing = { ...editing, [b.dataset.edit]: !editing[b.dataset.edit] }; return viewPrep(t); }
     if (b.dataset.sel) { viewPrep.editing = { ...editing, ["sel:" + b.dataset.sel]: !editing["sel:" + b.dataset.sel] }; return viewPrep(t); }
     if (b.dataset.new === "hotels") { const last = t.hotels[t.hotels.length - 1]; t.hotels.push({ ...TEMPLATES.hotels, inDate: (last && last.outDate) || t.start, outDate: t.end }); edits("hotels", t.hotels.length - 1); save(); return viewPrep(t); }
@@ -1330,18 +1341,18 @@ const okStop = s => typeof s.lat === "number" && typeof s.lng === "number" && is
    - 일정에서 직접 지운 자동 일정은 그날 skip에 적어 두고 다시 넣지 않음 */
 const goodTime = v => /^\d\d:\d\d$/.test(v || "");
 // 출발지·도착지 이름 → 지도 검색용 이름 (인천 → 인천 공항, 도쿄 → 도쿄역)
-const placeLabel = (v, kind) => { v = (v || "").trim(); if (!v) return "";
+const placeLabel = (v, kind) => { v = (v || "").trim(); if (!v) return ""; if (kind === "b") return v;
   if (kind === "f") return /^[A-Za-z]{3}$/.test(v) ? v.toUpperCase() + " 공항" : /공항|airport/i.test(v) ? v : v + " 공항";
   return /역$|station/i.test(v) ? v : v + "역"; };
 const spotAt = (f, k) => f[k + "Lat"] !== "" && f[k + "Lat"] != null ? { lat: +f[k + "Lat"], lng: +f[k + "Lng"] } : null;   // 📍 찾기로 고른 위치
 function autoWanted(t) {
   const out = [], day = date => { const i = date ? Math.round((parseISO(date) - parseISO(t.start)) / 864e5) : -1; return t.days[i] ? i : -1; };
   const named = placeLabel;
-  [["f", t.flights, "✈️", "plane"], ["r", t.trains, "🚆", "train"]].forEach(([kind, list, icon, mode]) => (list || []).forEach(f => {
+  [["f", t.flights, "✈️", "plane"], ["r", t.trains, "🚆", "train"], ["b", t.buses, "🚌", "bus"]].forEach(([kind, list, icon, mode]) => (list || []).forEach(f => {
     const d = day(f.date), id = [kind, f.date, f.company, f.from, f.fromTime, f.to, f.toTime].join("|"), no = (f.company || "").trim();
     if (d < 0) return;
     if (named(f.from, kind)) out.push({ d, key: id + "|출발|" + (f.fromLat || ""), end: false, at: spotAt(f, "from"), stop: { time: f.fromTime || ":", name: named(f.from, kind), mode: "", note: `${icon} ${no} 출발 (${f.label})`.replace("  ", " ") } });
-    if (named(f.to, kind)) out.push({ d, key: id + "|도착|" + (f.toLat || ""), end: false, at: spotAt(f, "to"), stop: { time: f.toTime || ":", name: named(f.to, kind), mode, note: `${icon} ${no} 도착`.replace("  ", " ") } });
+    if (named(f.to, kind)) out.push({ d, key: id + "|도착|" + (f.toLat || ""), end: false, after: id + "|출발|", at: spotAt(f, "to"), stop: { time: f.toTime || ":", name: named(f.to, kind), mode, note: `${icon} ${no} 도착`.replace("  ", " ") } });
   }));
   (t.hotels || []).forEach(h => {
     if (!h.name || !h.name.trim()) return;
@@ -1371,6 +1382,7 @@ function autoSync(t) {                     // 바뀐 게 있으면 true
       if (!at || d.stops.some(s => s.auto === w.key)) continue;     // 못 찾으면 다음에 다시 찾아봄
       const s = { ...w.stop, lat: at.lat, lng: at.lng, auto: w.key };
       let i = goodTime(s.time) ? d.stops.findIndex(x => goodTime(x.time) && x.time > s.time) : -1;   // 시간 순서대로
+      if (i < 0 && !goodTime(s.time) && w.after) { const j = d.stops.findIndex(x => x.auto && x.auto.startsWith(w.after)); if (j >= 0) i = j + 1; }   // 시간 없는 도착은 출발 바로 다음
       if (i < 0) i = goodTime(s.time) || w.end ? d.stops.length : 0;
       d.stops.splice(i, 0, s); changed = true;
     }
@@ -1397,6 +1409,9 @@ function viewPlan(t, q) {
     <div class="btn3 ctl"><button class="main" id="recommend">✨ 일정 추천</button><button class="main" id="add-stop">➕ 일정 추가</button><button class="dark" id="edit">✏️ 일정 편집</button></div>
   </div>
   <section class="card" style="margin-bottom:0">
+    <div class="box" id="rec-box" hidden style="margin:8px 0"><label class="ef"><span>🎫 교통패스</span><select id="rec-pass"><option value="">패스 없이 (전체 볼거리)</option>${passesFor(t).map(([k, p]) => `<option value="${k}">${esc(p.name)}</option>`).join("")}</select></label>
+      <div class="msg">패스를 고르면 그 패스로 탈 수 있는 역에서 걸어갈 만한(800m 안) 곳만 추천해요.</div>
+      <div class="btn3"><button class="main" type="button" id="rec-go">✨ 추천 시작</button><button type="button" data-close="rec-box">✖ 닫기</button></div></div>
     <form class="box f" id="stop-form" hidden>
       <label>날짜</label><select id="sf-day">${t.days.map((d, i) => `<option value="${i}">${esc(d.label)} · ${esc(d.date)}</option>`).join("")}</select>
       <label>시간</label><input id="sf-time" type="time">
@@ -1462,7 +1477,11 @@ function viewPlan(t, q) {
       geocode(placeQuery(t)).then(r => { if (r[0]) { t.center = { lat: +r[0].lat, lng: +r[0].lon }; save(); if (map && !markers.length) map.setView([t.center.lat, t.center.lng], 11); } }).catch(() => {}); }
   }
   $("#tabs").onclick = e => { const b = e.target.closest("[data-v]"); if (!b) return; st.view = +b.dataset.v; tabs(); draw(); };
-  $("#recommend").onclick = e => recommendTrip(t, e.currentTarget, st.view);
+  $("#recommend").onclick = e => { if (!passesFor(t).length) return recommendTrip(t, e.currentTarget, st.view);   // 일본이면 교통패스부터 고르기
+    const b = $("#rec-box"); b.hidden = !b.hidden; if (!b.hidden) b.scrollIntoView({ behavior: "smooth", block: "center" }); $("#rec-pass").value = localStorage.getItem("travel-note:pass:" + t.id) || ""; };
+  $("[data-close=rec-box]").onclick = () => { $("#rec-box").hidden = true; };
+  $("#rec-go").onclick = async () => { const k = $("#rec-pass").value; localStorage.setItem("travel-note:pass:" + t.id, k);
+    if (await recommendTrip(t, $("#recommend"), st.view, k)) $("#rec-box").hidden = true; };
   $("#edit").onclick = () => { st.editing = true; $("#bar").hidden = false; draw(); $(".sheet").scrollIntoView({ behavior: "smooth" }); };
   $("#done").onclick = () => { st.editing = false; $("#bar").hidden = true; draw(); };
   $("#del-sel").onclick = () => {                    // ☑ 고른 일정 지우기
@@ -1678,8 +1697,40 @@ function planDays(sights, sizes) {               // 가까운 곳끼리 하루�
   }
   return out;
 }
+// 일본 교통패스: 오픈스트리트맵 역의 운영사(operator/network) 이름으로 패스가 되는 역을 찾음
+// ponytail: 버스 정류장은 빼고 철도역만 봄 — 버스 패스(교토 버스 등)가 필요하면 highway=bus_stop 추가
+const PASSES = {
+  tokyoSub: { name: "도쿄 서브웨이 티켓 (메트로·도에이)", cities: ["도쿄"], op: "東京地下鉄|東京メトロ|東京都交通局|都営" },
+  jrTokyo: { name: "JR 도쿄 와이드 패스", cities: ["도쿄", "요코하마", "가마쿠라"], op: "東日本旅客鉄道|JR東日本" },
+  yokohama: { name: "요코하마 미나토미라이 패스", cities: ["요코하마"], op: "東日本旅客鉄道|JR東日本|横浜高速鉄道" },
+  enoshima: { name: "에노시마·가마쿠라 프리패스", cities: ["가마쿠라"], op: "小田急|江ノ島電鉄|江ノ電" },
+  hakone: { name: "하코네 프리패스", cities: ["하코네"], op: "小田急|箱根登山|箱根" },
+  osakaAmazing: { name: "오사카 주유패스 (오사카 메트로)", cities: ["오사카"], op: "大阪市高速電気軌道|Osaka Metro|大阪メトロ" },
+  kansaiRail: { name: "간사이 레일웨이 패스 (사철·지하철)", cities: ["오사카", "교토", "고베", "나라"], op: "大阪市高速電気軌道|Osaka Metro|阪急|阪神|京阪|南海|近畿日本鉄道|近鉄|京都市交通局|神戸市交通局|山陽電気鉄道|叡山電鉄|京福" },
+  jrKansai: { name: "JR 간사이 에어리어 패스", cities: ["오사카", "교토", "고베", "나라"], op: "西日本旅客鉄道|JR西日本" },
+  kyotoSub: { name: "교토 지하철 1일권", cities: ["교토"], op: "京都市交通局" },
+  fukuoka: { name: "후쿠오카 지하철 1일권", cities: ["후쿠오카"], op: "福岡市交通局" },
+  jrKyushu: { name: "JR 규슈 레일패스", cities: ["후쿠오카", "나가사키", "구마모토", "가고시마", "벳푸", "유후인"], op: "九州旅客鉄道|JR九州" },
+  sapporo: { name: "삿포로 지하철 1일권", cities: ["삿포로"], op: "札幌市交通局" },
+  jrHokkaido: { name: "JR 홋카이도 패스", cities: ["삿포로", "오타루", "하코다테"], op: "北海道旅客鉄道|JR北海道" },
+  nagoya: { name: "나고야 지하철 1일권", cities: ["나고야"], op: "名古屋市交通局" },
+  jrPass: { name: "JR 패스 (일본 전국 JR)", cities: [], op: "旅客鉄道|JR" },
+};
+const passesFor = t => { if (t.dest !== "일본") return [];
+  const known = Object.values(PASSES).some(p => p.cities.includes(t.city));   // 목록에 없는 도시면 전부 보여 줌
+  return Object.entries(PASSES).filter(([, p]) => !known || !p.cities.length || p.cities.includes(t.city)); };
+async function passStations(c, radius, pass) {
+  const dLat = radius / 111000, dLng = radius / (111000 * Math.cos(c.lat * Math.PI / 180));
+  const B = [c.lat - dLat, c.lng - dLng, c.lat + dLat, c.lng + dLng].map(v => v.toFixed(4)).join(",");
+  const ck = `stations:${c.lat.toFixed(2)},${c.lng.toFixed(2)},${radius},${pass.op}`;
+  try { const v = JSON.parse(localStorage.getItem(ck)); if (v && Date.now() - v.t < 30 * 864e5) return v.els; } catch (e) {}
+  const els = (await overpass(`[out:json][timeout:45][bbox:${B}];(nwr["railway"~"^(station|halt)$"]["operator"~"${pass.op}"];nwr["railway"~"^(station|halt)$"]["network"~"${pass.op}"];);out center;`, 60000))
+    .map(e => ({ lat: e.lat ?? e.center?.lat, lng: e.lon ?? e.center?.lon })).filter(e => e.lat != null);
+  try { localStorage.setItem(ck, JSON.stringify({ t: Date.now(), els })); } catch (e) {}
+  return els;
+}
 const toMin = v => { const [h, m] = v.split(":").map(Number); return h * 60 + m; };
-async function recommendTrip(t, btn, only) {      // only: 보고 있는 날만 (전체면 -1) — 일정이 있어도 빈 시간에만 넣음
+async function recommendTrip(t, btn, only, passKey) {      // only: 보고 있는 날만 (전체면 -1) — 일정이 있어도 빈 시간에만 넣음
   const last = t.days.length - 1;
   const slotsFor = i => {
     const base = t.days.length > 2 && i === 0 ? ["15:00", "17:00"] : t.days.length > 2 && i === last ? ["10:00", "12:00"] : ["10:00", "12:30", "15:00", "17:30"];
@@ -1694,21 +1745,25 @@ async function recommendTrip(t, btn, only) {      // only: 보고 있는 날만 
   try {
     if (!t.center) { const r = await geocode(placeQuery(t)); if (!r[0]) throw new Error("여행지 위치를 찾지 못했어요"); t.center = { lat: +r[0].lat, lng: +r[0].lon }; }
     const have = new Set(t.days.flatMap(d => d.stops.map(s => s.name)));
-    let sights = (await findSights(t.center, 6000)).filter(x => !have.has(x.name));
-    if (sights.length < n) sights = (await findSights(t.center, 20000)).filter(x => !have.has(x.name));   // 작은 도시는 넓혀서 다시
-    if (!sights.length) throw new Error("주변에서 추천할 볼거리를 찾지 못했어요");
+    const pass = PASSES[passKey];
+    const pick = async r => { let xs = (await findSights(t.center, r)).filter(x => !have.has(x.name));
+      if (pass) { const sts = await passStations(t.center, r, pass); xs = xs.filter(x => sts.some(s => km(x, s) < 0.8)); }   // 패스 되는 역에서 800m 안
+      return xs; };
+    let sights = await pick(6000);
+    if (sights.length < n) sights = await pick(20000);   // 작은 도시는 넓혀서 다시
+    if (!sights.length) throw new Error(pass ? `${pass.name}로 갈 수 있는 볼거리를 찾지 못했어요. 다른 패스를 골라 보세요.` : "주변에서 추천할 볼거리를 찾지 못했어요");
     let added = 0;
     planDays(sights, target.map(x => x.slots.length)).forEach((route, k) => {
       const { i, slots } = target[k], d = t.days[i];
       route.forEach((x, j) => {
         const prev = route[j - 1], st = { time: slots[j], name: x.name, lat: +x.lat, lng: +x.lng,
-          mode: prev ? (km(prev, x) < 1.5 ? "walk" : "bus") : "", note: `✨ 추천 · ${x.kind}` };
+          mode: prev ? (km(prev, x) < 1.5 ? "walk" : pass ? "subway" : "bus") : "", note: `✨ 추천 · ${x.kind}${pass ? " · 🎫 " + pass.name : ""}` };
         const at = d.stops.findIndex(y => goodTime(y.time) && y.time > st.time); d.stops.splice(at < 0 ? d.stops.length : at, 0, st);   // 시간 순서 자리에
         added++;
       });
     });
     save(); viewPlan.redraw && viewPlan.redraw();
-    alert(`추천 장소 ${added}곳을 넣었어요. 이동수단·시간은 대략으로 넣었으니 [일정 편집]에서 맞게 고쳐 주세요.`);
+    alert(`추천 장소 ${added}곳을 넣었어요. 이동수단·시간은 대략으로 넣었으니 [일정 편집]에서 맞게 고쳐 주세요.`); return true;
   } catch (e) {
     alert("추천 일정을 만들지 못했어요. " + (e.message === "All promises were rejected" || e.name === "AggregateError" ? "지도 서버가 바빠요. 잠시 뒤 다시 눌러 주세요." : e.message));
   } finally { btn.disabled = false; btn.textContent = label; }
