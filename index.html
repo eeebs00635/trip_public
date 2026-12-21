@@ -301,6 +301,9 @@
   .tx { margin:6px 0; padding:6px 10px; background:var(--yel-s); border-radius:8px; font-weight:700; }
   .rates { display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:8px; }
   .rates label { display:grid; grid-template-columns:auto 1fr; gap:6px; align-items:center; }
+  .payck { display:flex; flex-wrap:wrap; gap:4px 12px; align-items:center; flex:1; }
+  .payck label { display:inline-flex; align-items:center; gap:4px; font-weight:700; color:var(--pen-d); white-space:nowrap; }
+  .payck input { width:18px; height:18px; margin:0; }
   .payers { display:flex; flex-wrap:wrap; gap:6px; margin:8px 0; align-items:center; }
   .payers span { display:inline-flex; gap:4px; align-items:center; padding:0 4px 0 10px; border:2px solid var(--pen); border-radius:999px; color:var(--pen-d); font-weight:700; background:#fff; }
   .payers span button { border:0; padding:0 4px; color:#b33; background:none; }
@@ -1809,7 +1812,7 @@ function viewBudget(t, q) {
       <label>금액</label><div class="row2"><select id="cur">${Object.keys(B.rates).map(c => `<option>${c}</option>`).join("")}</select>
         <input id="amount" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0"></div>
       <label>결제 수단</label><div class="chips"><label><input type="radio" name="method" value="카드" checked>💳 카드</label><label><input type="radio" name="method" value="현금">💵 현금</label></div>
-      <label>결제자</label><div class="row2"><select id="payer"></select><button type="button" id="add-payer">＋ 결제자 추가</button></div>
+      <label>결제자</label><div class="row2"><div class="payck" id="payer"></div><button type="button" id="add-payer">＋ 결제자 추가</button></div>
       <label>첨부파일</label><div><input id="files" type="file" multiple accept="image/*,application/pdf"><div class="hint">🔒 영수증은 이 기기에만 보관돼요. 사진은 자동으로 줄여서 저장해요.</div></div>
       <label>메모</label><input id="memo" placeholder="예: 저녁 2인">
       <span></span><div><div class="btn3"><button class="main" type="submit" id="save">💾 저장</button><button type="button" class="danger" id="del-item" hidden>🗑 삭제</button><button type="button" id="close-add">✖ 닫기</button></div><div class="msg" id="msg"></div></div>
@@ -1819,12 +1822,15 @@ function viewBudget(t, q) {
     <div class="charts"><div class="box chart"><h3>👤 결제자별</h3><div id="c-payer"></div></div><div class="box chart"><h3>🏷️ 구분별</h3><div id="c-cat"></div></div></div></section>
   <div class="foot">${ART.suitcase}${stampHTML(t)}</div>`;
 
+  const getPayer = () => [...app.querySelectorAll("#payer input:checked")].map(x => x.value).join(", ");   // "이은비, 광선" 처럼 저장
+  const setPayer = v => { const ps = (v || "").split(", ");
+    ps.filter(p => p && !B.payers.includes(p)).forEach(p => $("#payer").insertAdjacentHTML("beforeend", `<label><input type="checkbox" value="${esc(p)}">${esc(p)}</label>`));
+    app.querySelectorAll("#payer input").forEach(x => x.checked = ps.includes(x.value)); };
   function payersUI() {
-    const cur = $("#payer").value;
-    const combos = B.payers.reduce((all, p) => all.concat(all.map(c => [...c, p])), [[]]).filter(c => c.length > 1)   // 2명 이상 함께 낸 경우의 수 전부
-      .sort((a, b) => a.length - b.length).map(c => c.join(", "));
-    $("#payer").innerHTML = [...B.payers, ...combos].map(p => `<option>${esc(p)}</option>`).join("");
-    if ([...$("#payer").options].some(o => o.value === cur)) $("#payer").value = cur;
+    const cur = getPayer();   // 결제자는 ☑ 체크박스로 여러 명 고를 수 있음 (함께 낸 돈)
+    $("#payer").innerHTML = B.payers.map(p => `<label><input type="checkbox" value="${esc(p)}">${esc(p)}</label>`).join("");
+    const keep = cur.split(", ").filter(p => B.payers.includes(p)).join(", ");
+    setPayer(keep || B.payers[0]);
     $("#rates").innerHTML = Object.entries(B.rates).filter(([c]) => c !== B.base).map(([c, r]) => `<label>1 ${c} =<input type="number" step="0.0001" min="0" data-cur="${c}" value="${r}"></label>`).join("") + `<div class="hint">원화(KRW) 기준</div>`;
   }
   const scoped = () => view === "전체" ? B.items : B.items.filter(it => it.day === view);
@@ -1893,13 +1899,12 @@ function viewBudget(t, q) {
     radio("cat", it.cat); radio("method", it.method);
     if (![...$("#day").options].some(o => o.value === it.day)) $("#day").add(new Option(it.day, it.day));
     if (![...$("#cur").options].some(o => o.value === it.cur)) $("#cur").add(new Option(it.cur));
-    if (![...$("#payer").options].some(o => o.value === it.payer)) $("#payer").add(new Option(it.payer));
     $("#day").value = it.day; $("#place").value = it.place || ""; $("#cur").value = it.cur; $("#amount").value = it.amount;
-    $("#payer").value = it.payer; $("#memo").value = it.memo || ""; $("#files").value = "";
+    setPayer(it.payer); $("#memo").value = it.memo || ""; $("#files").value = "";
     $("#msg").textContent = it.files && it.files.length ? `📎 첨부 ${it.files.length}개는 그대로 있어요. 새 파일을 고르면 추가돼요.` : "";
     openAdd(true); editId = it.id; $("#del-item").hidden = false;
   }
-  const addPayer = () => { const n = (prompt("추가할 결제자 이름을 입력하세요") || "").trim(); if (n && !B.payers.includes(n)) { B.payers.push(n); save(); payersUI(); $("#payer").value = n; render(); } };
+  const addPayer = () => { const n = (prompt("추가할 결제자 이름을 입력하세요") || "").trim(); if (n && !B.payers.includes(n)) { B.payers.push(n); save(); payersUI(); setPayer(n); render(); } };
 
   $("#open-add").onclick = () => { editId = null; $("#del-item").hidden = true; ["#place", "#amount", "#memo", "#files"].forEach(k => $(k).value = ""); $("#cur").value = localCur; openAdd(true); };
   const backToPlan = () => { location.hash = `#/trip/${t.id}/plan?day=${encodeURIComponent(q.get("day") || "")}`; };   // 일정에서 왔으면 일정으로
@@ -1909,6 +1914,7 @@ function viewBudget(t, q) {
     e.preventDefault();
     const amount = parseFloat($("#amount").value);
     if (!(amount > 0)) { $("#msg").textContent = "금액을 입력해 주세요."; return; }
+    if (!getPayer()) { $("#msg").textContent = "결제자를 1명 이상 체크해 주세요."; return; }
     $("#save").disabled = true;
     try {
       const saved = [];
@@ -1919,7 +1925,7 @@ function viewBudget(t, q) {
         saved.push({ key, name: f.name, type: blob.type || f.type });
       }
       const day = $("#day").value, data = { day, date: dayDate(day), place: $("#place").value.trim(), cat: app.querySelector("[name=cat]:checked").value,
-        cur: $("#cur").value, amount, method: app.querySelector("[name=method]:checked").value, payer: $("#payer").value, memo: $("#memo").value.trim() };
+        cur: $("#cur").value, amount, method: app.querySelector("[name=method]:checked").value, payer: getPayer(), memo: $("#memo").value.trim() };
       const old = editId && B.items.find(x => x.id === editId);
       if (old) { Object.assign(old, data, { files: [...(old.files || []), ...saved] }); save(); openAdd(false); render(); $("#save").disabled = false; return; }   // 수정 저장
       B.items.push({ id: uid(), ...data, files: saved, ts: Date.now() });
