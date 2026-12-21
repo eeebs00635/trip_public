@@ -301,6 +301,7 @@
   .tx { margin:6px 0; padding:6px 10px; background:var(--yel-s); border-radius:8px; font-weight:700; }
   .rates { display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:8px; }
   .rates label { display:grid; grid-template-columns:auto 1fr; gap:6px; align-items:center; }
+  .inline-ck { display:inline-flex; align-items:center; gap:4px; font-weight:700; color:var(--pen-d); } .inline-ck input { width:18px; height:18px; margin:0; }
   .payck { display:flex; flex-wrap:wrap; gap:4px 12px; align-items:center; flex:1; }
   .payck label { display:inline-flex; align-items:center; gap:4px; font-weight:700; color:var(--pen-d); white-space:nowrap; }
   .payck input { width:18px; height:18px; margin:0; }
@@ -1831,7 +1832,8 @@ function viewBudget(t, q) {
         <input id="amount" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0"></div>
       <label>결제 수단</label><div class="chips"><label><input type="radio" name="method" value="카드" checked>💳 카드</label><label><input type="radio" name="method" value="현금">💵 현금</label></div>
       <label>결제자</label><div><div class="payck" id="payer"></div><button type="button" class="small" id="add-payer" style="margin-top:6px">＋ 결제자 추가</button></div>
-      <label>첨부파일</label><div><input id="files" type="file" multiple accept="image/*,application/pdf"><div class="hint">🔒 영수증은 이 기기에만 보관돼요. 사진은 자동으로 줄여서 저장해요.</div></div>
+      <label>첨부파일</label><div><input id="files" type="file" multiple accept="image/*,application/pdf"><div class="hint">🔒 영수증은 이 기기에만 보관돼요. 사진은 자동으로 줄여서 저장해요.<br>🤖 영수증 사진을 고르면 장소·금액·날짜를 자동으로 채워요.</div></div>
+      <label class="rplan" hidden>일정</label><div class="rplan" hidden><label class="inline-ck"><input type="checkbox" id="to-plan" checked> 📅 일정에도 추가</label> <input id="r-time" type="time" style="width:auto"></div>
       <label>메모</label><input id="memo" placeholder="예: 저녁 2인">
       <span></span><div><div class="btn3"><button class="main" type="submit" id="save">💾 저장</button><button type="button" class="danger" id="del-item" hidden>🗑 삭제</button><button type="button" id="close-add">✖ 닫기</button></div><div class="msg" id="msg"></div></div>
     </form>
@@ -1908,9 +1910,36 @@ function viewBudget(t, q) {
       return await new Promise(ok => c.toBlob(ok, "image/jpeg", .8));
     } catch (e) { return file; }
   }
+  /* 🤖 영수증 읽기: 사진 → Worker(/receipt, Workers AI) → 장소·날짜·시간·금액·통화·구분 */
+  const showPlanRow = on => app.querySelectorAll(".rplan").forEach(x => x.hidden = !on);
+  $("#files").onchange = async () => {
+    const f = [...$("#files").files].find(x => x.type.startsWith("image/")); if (!f || !auth) return;
+    $("#msg").textContent = "🤖 영수증 읽는 중…";
+    try {
+      const blob = await shrink(f), image = await new Promise(ok => { const r = new FileReader(); r.onload = () => ok(r.result); r.readAsDataURL(blob); });
+      const res = await fetch(AUTH_WORKER + "/receipt", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + await idToken() }, body: JSON.stringify({ image }) });
+      const r = await res.json().catch(() => ({})); if (!res.ok) throw new Error(r.error || "영수증 읽기 서버 응답 " + res.status);
+      if (r.place) $("#place").value = r.place;
+      if (r.amount > 0) $("#amount").value = r.amount;
+      if (r.currency && B.rates[r.currency] != null) $("#cur").value = r.currency;
+      if (CATS[r.category]) app.querySelector(`[name=cat][value="${r.category}"]`).checked = true;
+      const i = /^\d{4}-\d\d-\d\d$/.test(r.date || "") ? Math.round((parseISO(r.date) - parseISO(t.start)) / 864e5) : -1;
+      if (t.days[i]) $("#day").value = t.days[i].label;
+      $("#r-time").value = goodTime(r.time) ? r.time : ""; showPlanRow(!editId && goodTime(r.time) && !!t.days[i]);
+      $("#msg").textContent = "🤖 영수증을 읽었어요. 맞는지 확인하고 [💾 저장]을 눌러 주세요.";
+    } catch (e) { $("#msg").textContent = "⚠️ 영수증을 읽지 못했어요: " + e.message; }
+  };
+  function receiptToPlan(data) {                      // 영수증 시간이 있으면 그날 일정에도 시간 순서대로 넣음
+    const d = t.days.find(x => x.label === data.day), time = $("#r-time").value;
+    if (app.querySelector(".rplan").hidden || !$("#to-plan").checked || !d || !goodTime(time) || !data.place) return;
+    const stop = { time, name: data.place, mode: "", note: `🧾 ${CATS[data.cat] || ""} ${data.cur} ${data.amount.toLocaleString()}` };
+    const i = d.stops.findIndex(x => goodTime(x.time) && x.time > time); d.stops.splice(i < 0 ? d.stops.length : i, 0, stop);
+    (async () => { let g = await geocode(data.place + " " + placeQuery(t)).catch(() => []); if (!g.length) g = await geocode(data.place).catch(() => []);   // 위치는 뒤에서 찾아 지도에 표시
+      if (g[0]) { stop.lat = +g[0].lat; stop.lng = +g[0].lon; save(); } })();
+  }
   let editId = null;                                  // 수정 중인 기록 (없으면 새로 추가)
   function openAdd(open) { $("#form").hidden = !open; if (open) { $("#form").scrollIntoView({ behavior: "smooth", block: "start" }); $("#amount").focus(); } else { $("#msg").textContent = ""; editId = null; $("#del-item").hidden = true; } }
-  function openEdit(it) {                             // ✏️ 수정: 기록 내용을 금액 추가 칸에 채워서 열기
+  function openEdit(it) { showPlanRow(false);                             // ✏️ 수정: 기록 내용을 금액 추가 칸에 채워서 열기
     editId = it.id; $("#del-item").hidden = false;
     const radio = (n, v) => { const r = app.querySelector(`[name=${n}][value="${CSS.escape(v)}"]`); if (r) r.checked = true; };
     radio("cat", it.cat); radio("method", it.method);
@@ -1923,7 +1952,7 @@ function viewBudget(t, q) {
   }
   const addPayer = () => { const n = (prompt("추가할 결제자 이름을 입력하세요") || "").trim(); if (n && !B.payers.includes(n)) { B.payers.push(n); save(); payersUI(); setPayer(n); render(); } };
 
-  $("#open-add").onclick = () => { editId = null; $("#del-item").hidden = true; ["#place", "#amount", "#memo", "#files"].forEach(k => $(k).value = ""); $("#cur").value = localCur; openAdd(true); };
+  $("#open-add").onclick = () => { editId = null; showPlanRow(false); $("#del-item").hidden = true; ["#place", "#amount", "#memo", "#files"].forEach(k => $(k).value = ""); $("#cur").value = localCur; openAdd(true); };
   const backToPlan = () => { location.hash = `#/trip/${t.id}/plan?day=${encodeURIComponent(q.get("day") || "")}`; };   // 일정에서 왔으면 일정으로
   $("#close-add").onclick = () => q.get("from") === "plan" ? backToPlan() : openAdd(false);
   $("#add-payer").onclick = addPayer;
@@ -1946,6 +1975,7 @@ function viewBudget(t, q) {
       const old = editId && B.items.find(x => x.id === editId);
       if (old) { Object.assign(old, data, { files: [...(old.files || []), ...saved] }); save(); openAdd(false); render(); $("#save").disabled = false; return; }   // 수정 저장
       B.items.push({ id: uid(), ...data, files: saved, ts: Date.now() });
+      receiptToPlan(data); showPlanRow(false);
       save();
       if (q.get("from") === "plan") return backToPlan();      // 일정의 [가계부 작성]으로 왔으면 저장 후 일정으로 돌아감
       $("#amount").value = ""; $("#memo").value = ""; $("#files").value = ""; $("#msg").textContent = "✅ 저장했어요!"; render();   // 가계부에서 쓴 건 그대로 머묾
