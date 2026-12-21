@@ -1461,8 +1461,7 @@ function viewPlan(t, q) {
     else { map.setView([30, 20], 2);       // 여행지 위치가 없으면 다시 찾아서 옮김
       geocode(placeQuery(t)).then(r => { if (r[0]) { t.center = { lat: +r[0].lat, lng: +r[0].lon }; save(); if (map && !markers.length) map.setView([t.center.lat, t.center.lng], 11); } }).catch(() => {}); }
   }
-  $("#tabs").onclick = e => { const b = e.target.closest("[data-v]"); if (!b) return; st.view = +b.dataset.v; tabs(); draw();
-    if (st.view >= 0) prefetchFood(t.days[st.view].stops.filter(okStop)); };
+  $("#tabs").onclick = e => { const b = e.target.closest("[data-v]"); if (!b) return; st.view = +b.dataset.v; tabs(); draw(); };
   $("#recommend").onclick = e => recommendTrip(t, e.currentTarget, st.view);
   $("#edit").onclick = () => { st.editing = true; $("#bar").hidden = false; draw(); $(".sheet").scrollIntoView({ behavior: "smooth" }); };
   $("#done").onclick = () => { st.editing = false; $("#bar").hidden = true; draw(); };
@@ -1479,6 +1478,7 @@ function viewPlan(t, q) {
       if (e.target.closest(".pick, .drag")) return;
       const li = e.target.closest("li"); if (li) openForm(markers[li.dataset.k].stop, markers[li.dataset.k].day); return;
     }
+    const ff = e.target.closest("[data-findfood]"); if (ff) return ff.closest(".food").find();
     const add = e.target.closest("[data-addfood]");
     if (add) {                                     // 🍽️ 맛집을 이 일정 바로 다음에 추가
       const box = add.closest(".food"), f = box.foods[+add.dataset.addfood], day = box.day, at = day.stops.indexOf(box.stop) + 1;
@@ -1501,6 +1501,10 @@ function viewPlan(t, q) {
     const note = s.note || "", cat = /식당|카페|🍽|☕|음식|레스토랑|술집|빵집/.test(note) ? "식사" : /🏨|숙소|체크인|체크아웃/.test(note) ? "숙박"
       : /✈|🚆|출발|도착/.test(note) ? "교통" : /쇼핑|시장|백화점|🛍/.test(note) ? "쇼핑" : "관광";   // 일정 종류로 가계부 구분 자동 선택
     const budget = `<div class="food-top"><a class="lnk budget" href="#/trip/${t.id}/budget?add=1&from=plan&day=${encodeURIComponent(day.label)}&place=${encodeURIComponent(s.name)}&cat=${encodeURIComponent(cat)}">💰 가계부 작성</a></div>`;
+    box.innerHTML = budget + `<button class="small" data-findfood>🍽️ 주변 맛집 검색하기</button>`;   // 누를 때만 검색
+    box.find = () => loadFood(box, s, day, budget);
+  }
+  async function loadFood(box, s, day, budget) {
     const google = `<a class="lnk" href="https://www.google.com/maps/search/restaurants/@${s.lat},${s.lng},17z" target="_blank" rel="noopener">⭐ 구글 평점순 보기</a>`;
     let list = foodSaved(foodKey(s));
     if (!list) {
@@ -1579,7 +1583,6 @@ function viewPlan(t, q) {
   rerender = viewPlan.redraw = () => { tabs(); draw(); };
   tabs(); draw();
   autoSync(t).then(ch => { if (ch) { save(); if (viewPlan.state === st && !st.editing && app.contains(layer._map && layer._map.getContainer())) draw(); } });   // 숙박·항공·기차를 일정에 넣기
-  if (st.view >= 0) prefetchFood(t.days[st.view].stops.filter(okStop));
 }
 
 /* ---------- 🍽️ 주변 맛집 (무료 오픈스트리트맵, 빠르게: 기기 저장 + 여러 서버 동시 요청 + 미리 찾기) ---------- */
