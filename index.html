@@ -168,6 +168,7 @@
   .note .period { grid-template-columns:1fr auto; gap:4px 8px; } .note .period b { grid-row:1; grid-column:2; } .note .period input:last-child { grid-column:1; }   /* 숙박 기간: 시작일 ~ / 끝일 */
   input[type=date]::-webkit-date-and-time-value { text-align:left; }
   .card > h2:has(.acts) { padding-right:0; } .card > h2:has(.acts) .t { white-space:nowrap; }   /* 제목은 한 줄, 단추는 오른쪽 끝 */
+  .sub-h { font-family:"Do Hyeon", sans-serif; font-size:1.05em; color:#4a5bb8; line-height:36px; height:36px; margin:0; }
   .trans-pick { justify-content:flex-end; margin:0 0 6px; } body.lined .trans-pick { height:36px; margin:0; align-items:center; }
   .card > h2 .acts { margin-left:auto; display:flex; gap:6px; flex:none; } .card > h2 .acts button { line-height:24px; }
   .note.pickable { position:relative; margin-left:34px !important; margin-right:34px !important; cursor:pointer; } .note.pickable:active { background:#eef0fb; } .note.pickable.dragging { opacity:.6; }
@@ -1173,14 +1174,15 @@ function viewPrep(t) {
           return `<label class="ef"><span>${name}</span>${input}</label>`; }).join("")}
           <div class="btns" style="justify-content:flex-end"><button class="small danger" data-rm="${key}:${i}">삭제</button><button class="small main" data-edit="${key}:${i}">💾 저장</button></div></div>`; };
   const head = (no, title, sel, has, newBtn) => `<h2><span class="no">${no}</span> <span class="t">${title}</span><span class="acts">${newBtn}${has ? `<button class="small ${editing["sel:" + sel] ? "main" : ""}" data-sel="${sel}">${editing["sel:" + sel] ? "✔ 완료" : "✏️ 수정"}</button>` : ""}</span></h2>`;
-  const TR = { flights: ride("✈️"), trains: ride("🚆"), buses: ride("🚌") };
+  const TR = { flights: ride(""), trains: ride(""), buses: ride("") };   // 아이콘은 소제목(✈️ 항공 등)에만
   const trans = ["flights", "trains", "buses"].flatMap(k => t[k].map((it, i) => ({ k, i, at: (it.date || "") + " " + (goodTime(it.fromTime) ? it.fromTime : "99") })))
     .sort((a, b) => a.at < b.at ? -1 : a.at > b.at ? 1 : 0);   // 항공·기차·버스를 날짜·시간 순으로 한 칸에 (입력한 것만 보임)
   const transSection = `
     <section class="card">
       ${head(2, "교통", "trans", trans.length, `<button class="small" data-addtrans>＋ 추가</button>`)}
       ${editing.addTrans ? `<div class="chips trans-pick"><button class="small" data-new="flights">✈️ 항공</button><button class="small" data-new="trains">🚆 기차</button><button class="small" data-new="buses">🚌 버스</button></div>` : ""}
-      ${trans.map(x => item(x.k, x.i, TR[x.k])).join("")}
+      ${[["flights", "✈️ 항공"], ["trains", "🚆 기차"], ["buses", "🚌 버스"]].map(([k, name]) => {   // 항공 → 기차 → 버스 순, 입력한 것만
+        const xs = trans.filter(x => x.k === k); return xs.length ? `<div class="sub-h">${name}</div>${xs.map(x => item(x.k, x.i, TR[x.k])).join("")}` : ""; }).join("")}
     </section>`;
   const hotelSection = `
     <section class="card">
