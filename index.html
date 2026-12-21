@@ -943,8 +943,16 @@ addEventListener("hashchange", route);
    ===================================================================== */
 const tripCards = () => trips.length ? [...trips].sort((a, b) => a.start.localeCompare(b.start)).map(t => `
       <a class="trip" href="#/trip/${t.id}"><b>${esc(t.name)}</b><span class="dd">${ddayOf(t)}</span>
-        <small>📍 ${esc(placeName(t))}<br>${esc(t.start.replace(/-/g, "."))}-${esc(t.end.replace(/-/g, "."))}</small></a>`).join("")
+        <small>📍 ${esc(placeName(t))}<br>${esc(t.start.replace(/-/g, "."))}-${esc(t.end.replace(/-/g, "."))}<br><span data-mem="${esc(t.share || "")}">${esc(localStorage.getItem("travel-note:mem:" + t.share) || "")}</span></small></a>`).join("")
   : `<div class="box empty">아직 여행이 없어요. 아래에서 새 여행을 만들어 보세요.</div>`;
+function fillMembers() {                            // 여행 목록: 👥 참여자 이름 (서버에서 받아 오고, 다음엔 바로 보이게 저장)
+  if (!auth) return;
+  app.querySelectorAll("[data-mem]").forEach(async el => { const code = el.dataset.mem; if (!code) return;
+    try { const m = await db(`trips/${code}/members`);
+      const v = "👥 " + Object.values(m || {}).sort((a, b) => (a.joined || 0) - (b.joined || 0)).map(x => x.name).join(", ");
+      el.textContent = v; localStorage.setItem("travel-note:mem:" + code, v);
+    } catch (e) {} });
+}
 function viewHome() {
   document.title = "나의 여행 노트";
   app.innerHTML = `
@@ -981,7 +989,7 @@ function viewHome() {
     </div>
   </section>
 `;
-  $("#logout").onclick = logout;
+  $("#logout").onclick = logout; fillMembers();
   $("#rename").onclick = () => {                  // 일행에게 보일 내 이름
     const n = (prompt("일행에게 보일 내 이름을 적어 주세요", myName()) || "").trim().slice(0, 20); if (!n) return;
     localStorage.setItem(NAME_KEY, n); db(`users/${auth.uid}/name`, "PUT", n).catch(() => {});
@@ -995,7 +1003,7 @@ function viewHome() {
       const moved = await moveOldTrips();
       const changed = await syncTripList().catch(() => { const m = $("#home-msg"); if (m) m.textContent = "⚠️ 인터넷에 연결되면 계정의 여행을 불러와요."; return false; });
       viewHome.busy = false; viewHome.fresh = true; setTimeout(() => { viewHome.fresh = false; }, 3000);
-      if ((moved || changed) && rerender === viewHome) { const box = $(".trips"); if (box) box.innerHTML = tripCards(); }   // 목록만 새로 (만들던 새 여행 칸은 그대로)
+      if ((moved || changed) && rerender === viewHome) { const box = $(".trips"); if (box) { box.innerHTML = tripCards(); fillMembers(); } }   // 목록만 새로 (만들던 새 여행 칸은 그대로)
       const m = $("#home-msg"); if (m && rerender === viewHome) m.textContent = viewHome.note || "";
       setTimeout(() => { viewHome.note = ""; }, 10000);
       if (moved) viewHome.note = `✅ 이 기기에만 있던 여행 ${moved}개를 카카오 계정으로 옮겼어요.`;
