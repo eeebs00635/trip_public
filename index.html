@@ -510,7 +510,7 @@ const cityOptions = (country, sel = "") => {
 // 나라 → 도시 드롭다운 연결 (직접 입력을 고르면 글자 칸이 열림)
 function linkCity(countryEl, cityEl, ownEl) {
   countryEl.addEventListener("change", () => { cityEl.innerHTML = cityOptions(countryEl.value); cityEl.disabled = !countryEl.value; ownEl.hidden = true; });
-  cityEl.addEventListener("change", () => { ownEl.hidden = cityEl.value !== "__own"; if (!ownEl.hidden) ownEl.focus(); });
+  cityEl.addEventListener("change", () => { ownEl.hidden = cityEl.value !== "__own"; });   // 키보드는 칸을 눌렀을 때만
   return () => cityEl.value === "__own" ? ownEl.value.trim() : cityEl.value;
 }
 // Day마다 머무는 도시 (d.place = "나라|도시", 안 정하면 첫 여행지)
@@ -1070,7 +1070,7 @@ function viewHome() {
       if (moved) viewHome.note = `✅ 이 기기에만 있던 여행 ${moved}개를 카카오 계정으로 옮겼어요.`;
     })();
   }
-  $("#open-new").onclick = () => { $("#new").hidden = false; $("#open-new").hidden = true; $("#n-dest").focus(); };
+  $("#open-new").onclick = () => { $("#new").hidden = false; $("#open-new").hidden = true; };
   $(".close-new").onclick = () => { $("#new").hidden = true; $("#open-new").hidden = false; };
   let autoName = "";
   const getCity = linkCity($("#n-dest"), $("#n-city"), $("#n-city-own"));
@@ -1087,7 +1087,7 @@ function viewHome() {
     const where = { places: getPlaces() }, n = nightsOf(v), name = $("#n-name");
     if (!name.value || name.value === autoName) name.value = autoName = `${where.places.map(p => p.city).join("·")} 여행`;   // 기본 여행명 (직접 고친 이름은 유지)
     $("#n-sum").innerHTML = `<b class="msg">📍 ${esc(placeName(where))} · ${md(v.start)} - ${md(v.end)} (${n}박 ${n + 1}일)</b>`;
-    $("#step1").hidden = true; $("#step2").hidden = false; name.focus(); name.select();
+    $("#step1").hidden = true; $("#step2").hidden = false;
   };
   $("#n-back").onclick = () => { $("#step2").hidden = true; $("#step1").hidden = false; };
   rangeCalendar($("#cal"), $("#n-start"), $("#n-end"));
@@ -2015,7 +2015,7 @@ function viewBudget(t, q) {
       if (g[0]) { stop.lat = +g[0].lat; stop.lng = +g[0].lon; save(); } })();
   }
   let editId = null;                                  // 수정 중인 기록 (없으면 새로 추가)
-  function openAdd(open) { $("#form").hidden = !open; if (open) { $("#form").scrollIntoView({ behavior: "smooth", block: "start" }); $("#amount").focus(); } else { $("#msg").textContent = ""; editId = null; $("#del-item").hidden = true; } }
+  function openAdd(open) { $("#form").hidden = !open; if (open) { $("#form").scrollIntoView({ behavior: "smooth", block: "start" }); } else { $("#msg").textContent = ""; editId = null; $("#del-item").hidden = true; } }
   function openEdit(it) { showPlanRow(false);                             // ✏️ 수정: 기록 내용을 금액 추가 칸에 채워서 열기
     editId = it.id; $("#del-item").hidden = false;
     const radio = (n, v) => { const r = app.querySelector(`[name=${n}][value="${CSS.escape(v)}"]`); if (r) r.checked = true; };
