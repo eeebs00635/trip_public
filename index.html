@@ -209,6 +209,9 @@
   #list li { scroll-margin-top:300px; }
   #list li .bd small { display:none; } #list li.now .bd small { display:block; }   /* 메모는 일정을 눌렀을 때만 */ #stop-form { margin:8px 0; }
   #list.editing li { grid-template-columns:auto 52px 24px 1fr auto; } .pick { width:20px; height:20px; margin:0 4px 0 0; accent-color:var(--pen); }
+  .form-li { display:block !important; padding:0 !important; background:none !important; list-style:none; }
+  .minus { width:28px; height:28px; min-height:0; padding:0; border-radius:50%; border:0; background:#e5484d; color:#fff; font-size:22px; font-weight:900; line-height:28px; text-align:center; box-shadow:0 1px 3px rgba(0,0,0,.2); }
+  #list li .minus { margin-right:6px; }
   .drag { cursor:grab; touch-action:none; user-select:none; font-size:1.4rem; color:var(--sub); padding:0 6px; align-self:center; } li.dragging { opacity:.6; background:#eef0fb; }
   .tabs, .controls, .legend { display:flex; flex-wrap:wrap; gap:6px; justify-content:center; margin:10px 0; }
   #tabs { display:grid; grid-template-columns:repeat(5, 1fr); } #tabs button { min-width:0; padding:2px 0; white-space:nowrap; letter-spacing:-1px; }   /* Day 단추: 한 줄 5개, 같은 크기 */
@@ -275,8 +278,9 @@
   .day-sum { display:flex; justify-content:space-between; margin:14px 0 4px; }
   .day-sum b { font-family:"Nanum Pen Script",cursive; font-weight:400; font-size:1.8rem; color:var(--pen); line-height:1; }
   .day-sum span { font-family:"Do Hyeon",sans-serif; color:var(--pen-d); }
-  .item { position:relative; display:grid; grid-template-columns:auto 1fr auto; gap:2px 8px; align-items:center; padding:8px 4px 8px 30px; border-bottom:1.5px dashed var(--pen-l); }
-  .item .minus { position:absolute; left:-6px; top:50%; transform:translateY(-50%); width:28px; height:28px; min-height:0; padding:0; border-radius:50%; border:0; background:#e5484d; color:#fff; font-size:22px; font-weight:900; line-height:28px; text-align:center; box-shadow:0 1px 3px rgba(0,0,0,.2); }
+  .item { position:relative; display:grid; grid-template-columns:auto 1fr auto; gap:2px 8px; align-items:center; padding:8px 4px; border-bottom:1.5px dashed var(--pen-l); }
+  .item.editing { padding-left:30px; } .item .minus { position:absolute; left:-6px; top:50%; transform:translateY(-50%); }
+  .item .item-act { grid-column:1 / -1; display:flex; justify-content:flex-end; } .item .item-act[hidden] { display:none; }
   .item .cat { font-size:1.5rem; }
   .item .what b { font-family:"Do Hyeon",sans-serif; font-weight:400; font-size:1.1rem; } .item .what small { display:block; color:var(--sub); }
   .item .amt { text-align:right; font-family:"Do Hyeon",sans-serif; font-size:1.15rem; color:var(--pen-d); }
@@ -1482,6 +1486,12 @@ function autoSync(t) {                     // 바뀐 게 있으면 true
   })();
 }
 const linkify = s => esc(s).replace(/https?:\/\/[^\s()<>"]+/g, u => `<a class="lnk" href="${u}" target="_blank" rel="noopener">🔗 링크</a>`);
+// 고치는 창을 그 항목 바로 아래로 옮겼다가(inline) 목록을 다시 그리기 전에 제자리로 돌려놓음
+function formUnder(form, el) {
+  if (!form.home) { form.home = document.createComment("form-home"); form.before(form.home); }
+  formHome(form); const w = document.createElement(el.tagName === "LI" ? "li" : "div"); w.className = "form-li"; el.after(w); w.append(form);
+}
+function formHome(form) { if (!form.home || form.parentElement === form.home.parentNode) return; const w = form.parentElement; form.home.after(form); if (w.classList.contains("form-li")) w.remove(); }
 // 👆 항목을 꾸욱(0.5초) 누르면 수정 — 손가락이 움직이면(스크롤) 취소
 let swipeCur = null;                                  // 지금 페이지의 { sel, fn } — 페이지를 옮기면 비움
 function swipeEdit(sel, fn) { swipeCur = { sel, fn }; }
@@ -1530,7 +1540,7 @@ function viewPlan(t, q) {
   </section>
   <section class="card sheet"><h2><span class="no">2</span> <span class="t">일정</span></h2>${ART.camera}
     <div id="list"></div><span class="sheet-ticket">${ART.ticket}</span></section>
-  <div class="bar" id="bar" hidden><button class="danger" id="del-sel">🗑 선택 삭제</button><button class="main" id="done">✔ 완료</button><span class="hint">☰를 끌어서 순서를 바꾸고, 장소를 누르면 고칠 수 있어요.</span></div>
+  <div class="bar" id="bar" hidden><button class="main" id="done">✔ 완료</button><span class="hint">☰를 끌어서 순서를 바꾸고, ⊖를 누르면 지워요.</span></div>
   <div class="foot">${stampHTML(t)}</div>`;
 
   map = L.map($("#map"));
@@ -1554,6 +1564,7 @@ function viewPlan(t, q) {
   const tbar = () => tabBar();
   $("#tabs").onscroll = tbar;
   function draw(mapOnly) {
+    if (!mapOnly) formHome($("#stop-form"));         // 목록 안에 열린 고치기 창은 먼저 제자리로
     layer.clearLayers(); segs = []; markers = [];
     const days = st.view < 0 ? t.days : [t.days[st.view]], bounds = [];
     let num = 0, html = "";
@@ -1567,7 +1578,7 @@ function viewPlan(t, q) {
         const m = L.marker([s.lat, s.lng], { icon: L.divIcon({ className: "pin", html: num, iconSize: [24, 24] }) })
           .bindPopup(`<b>${esc(s.name)}</b><br>${esc(tm(s.time))} ${esc(s.note)}`).addTo(layer);
         m.stop = s; m.day = d; markers.push(m); bounds.push([s.lat, s.lng]);
-        html += `<li data-k="${markers.length - 1}">${st.editing ? `<input type="checkbox" class="pick" data-k="${markers.length - 1}">` : ""}<span class="tm">${esc(tm(s.time))}</span><span class="n">${num}</span>` +
+        html += `<li data-k="${markers.length - 1}">${st.editing ? `<button class="minus" data-delk="${markers.length - 1}" aria-label="삭제">−</button>` : ""}<span class="tm">${esc(tm(s.time))}</span><span class="n">${num}</span>` +
           `<div class="bd"><b>${esc(s.name)}</b><small>${modesOf(s).map(k => MODES[k].icon).filter(ic => !(s.note || "").startsWith(ic.replace("\ufe0f", ""))).join("")} ${linkify(s.note)}</small></div>` +   // 메모가 같은 그림으로 시작하면 이동수단 그림은 한 번만
           (st.editing ? `<span class="drag" title="끌어서 순서 바꾸기">☰</span>` : `<div class="food" hidden></div>`) + `</li>`;
         if (i > 0) {
@@ -1593,19 +1604,21 @@ function viewPlan(t, q) {
     if (await recommendTrip(t, $("#recommend"), st.view, k)) $("#rec-box").hidden = true; };
   $("#edit").onclick = () => { st.editing = true; $("#bar").hidden = false; draw(); $(".sheet").scrollIntoView({ behavior: "smooth" }); };
   $("#done").onclick = () => { st.editing = false; $("#bar").hidden = true; draw(); };
-  $("#del-sel").onclick = () => {                    // ☑ 고른 일정 지우기
-    const picked = $$(".pick:checked").map(c => markers[c.dataset.k]); if (!picked.length) return alert("지울 일정을 먼저 체크해 주세요.");
-    if (!confirm(`고른 일정 ${picked.length}개를 삭제할까요?`)) return;
-    picked.forEach(m => { const d = m.day, i = d.stops.indexOf(m.stop); if (i >= 0) d.stops.splice(i, 1); if (m.stop.auto) d.skip = [...(d.skip || []), m.stop.auto]; });
+  function delStop(m) {                             // ⊖ 일정 지우기 (자동으로 넣은 항공·숙박은 다시 안 넣음)
+    if (!confirm(`"${m.stop.name}" 일정을 삭제할까요?`)) return;
+    const d = m.day, i = d.stops.indexOf(m.stop); if (i >= 0) d.stops.splice(i, 1); if (m.stop.auto) d.skip = [...(d.skip || []), m.stop.auto];
     save(); draw();
-  };
+  }
 
   /* 일정 목록 클릭: 지도 이동 + 맛집 + 가계부 작성 */
   $("#list").onchange = e => { const sel = e.target.closest(".dplace"); if (sel) { t.days[+sel.dataset.di].place = sel.value; save(); } };   // Day별 도시
   $("#list").onclick = e => {
+    if (e.target.closest(".form-li")) return;          // 목록 안에 열린 고치기 창
+    const dk = e.target.closest("[data-delk]"); if (dk) return delStop(markers[dk.dataset.delk]);
+    const es = e.target.closest("[data-editstop]"); if (es) { const li = es.closest("li"), m = markers[li.dataset.k]; li.querySelector(".food").hidden = true; return openForm(m.stop, m.day, li); }   // ✏️ 수정 → 그 일정 아래에 창
     if (st.editing) {                              // 편집 중: 장소를 누르면 그 일정 고치기
-      if (e.target.closest(".pick, .drag")) return;
-      const li = e.target.closest("li"); if (li) openForm(markers[li.dataset.k].stop, markers[li.dataset.k].day); return;
+      if (e.target.closest(".drag")) return;
+      const li = e.target.closest("li[data-k]"); if (li) openForm(markers[li.dataset.k].stop, markers[li.dataset.k].day, li); return;
     }
     const ff = e.target.closest("[data-findfood]"); if (ff) return ff.closest(".food").find();
     const add = e.target.closest("[data-addfood]");
@@ -1629,7 +1642,7 @@ function viewPlan(t, q) {
     $$(".food").forEach(b => b.hidden = true); box.hidden = false;
     const note = s.note || "", cat = /식당|카페|🍽|☕|음식|레스토랑|술집|빵집/.test(note) ? "식사" : /🏨|숙소|체크인|체크아웃/.test(note) ? "숙박"
       : /✈|🚆|출발|도착/.test(note) ? "교통" : /쇼핑|시장|백화점|🛍/.test(note) ? "쇼핑" : "관광";   // 일정 종류로 가계부 구분 자동 선택
-    const budget = `<div class="food-top"><a class="lnk budget" href="#/trip/${t.id}/budget?add=1&from=plan&day=${encodeURIComponent(day.label)}&place=${encodeURIComponent(s.name)}&cat=${encodeURIComponent(cat)}">💰 가계부 작성</a></div>`;
+    const budget = `<div class="food-top"><a class="lnk budget" href="#/trip/${t.id}/budget?add=1&from=plan&day=${encodeURIComponent(day.label)}&place=${encodeURIComponent(s.name)}&cat=${encodeURIComponent(cat)}">💰 가계부 작성</a><button class="small" data-editstop>✏️ 수정</button></div>`;
     box.innerHTML = budget + `<button class="small" data-findfood>🍽️ 주변 맛집 검색하기</button>`;   // 누를 때만 검색
     box.find = () => loadFood(box, s, day, budget);
   }
@@ -1654,12 +1667,13 @@ function viewPlan(t, q) {
   const modeOptions = sel => { const on = (sel || "").split(",");   // 여러 개 체크 가능 (아무것도 안 고르면 이동수단 없음)
     return ["walk", "bus", "taxi", "train", "subway", "rent", "plane"].map(k => `<label><input type="checkbox" value="${k}" ${on.includes(k) ? "checked" : ""}>${MODES[k].name}</label>${k === "train" ? `<i class="br"></i>` : ""}`).join(""); };   // 첫 줄: 도보·버스·택시·기차
   let formStop = null, formAt = null, formRes = [];
-  function openForm(stop, day) {
+  function openForm(stop, day, li) {                 // li: 그 일정 바로 아래에 창을 엶 (없으면 위쪽 원래 자리)
     formStop = stop || null; formAt = stop && okStop(stop) ? { lat: stop.lat, lng: stop.lng } : null;
     $("#sf-day").value = String(day ? t.days.indexOf(day) : Math.max(0, st.view));
     $("#sf-time").value = stop && /^\d\d:\d\d$/.test(stop.time) ? stop.time : "";
     $("#sf-name").value = stop ? stop.name : ""; $("#sf-note").value = stop ? stop.note || "" : "";
     $("#sf-mode").innerHTML = modeOptions(stop ? stop.mode : "walk"); $("#sf-res").textContent = ""; $("#sf-msg").textContent = "";
+    if (li) formUnder($("#stop-form"), li); else formHome($("#stop-form"));
     $("#stop-form").hidden = false; $("#stop-form").scrollIntoView({ behavior: "smooth", block: "center" });
   }
   async function findPlace(auto) {                   // auto: 이름 적고 넘어가면 첫 결과로 조용히 위치 설정
@@ -1674,8 +1688,8 @@ function viewPlan(t, q) {
     } catch (err) { box.textContent = "지금 지도 검색 서버에 연결이 안 돼요. 잠시 뒤 다시 눌러 주세요."; }
   }
   $("#add-stop").onclick = () => openForm();
-  swipeEdit("#list li[data-k]", li => openForm(markers[li.dataset.k].stop, markers[li.dataset.k].day));   // 꾸욱 누르면 그 일정 수정
-  $("#sf-close").onclick = () => { $("#stop-form").hidden = true; };
+  swipeEdit("#list li[data-k]", () => { if (!st.editing) $("#edit").onclick(); });   // 꾸욱 누르면 [일정 편집]과 같은 화면
+  $("#sf-close").onclick = () => { $("#stop-form").hidden = true; formHome($("#stop-form")); };
   $("#sf-find").onclick = () => findPlace(false);
   $("#sf-name").oninput = () => { formAt = null; };
   $("#sf-name").onchange = () => findPlace(true);
@@ -1895,6 +1909,7 @@ const PAYER_COLORS = ["#6f7fd6", "#f2a65a", "#9bcf7f", "#e88fb0", "#7cc6ea", "#c
 const won = n => (n < -0.5 ? "-" : "") + Math.round(Math.abs(n)).toLocaleString("ko-KR") + "원";
 
 function viewBudget(t, q) {
+  let bedit = false;                                   // 꾸욱 누르면 모든 기록에 ⊖ (지우기 모드)
   if (!viewBudget.shared) { viewBudget.shared = true; shareOldReceipts(t).catch(() => {}); }   // 접속마다 한 번
   document.body.classList.add("tp52");
   const B = t.budget;
@@ -1932,6 +1947,7 @@ function viewBudget(t, q) {
       <span></span><div><div class="btn3"><button class="main" type="submit" id="save">💾 저장</button><button type="button" class="danger" id="del-item" hidden>🗑 삭제</button><button type="button" id="close-add">✖ 닫기</button></div><div class="msg" id="msg"></div></div>
     </form>
     <div class="box"><div class="chips showcur" id="showcur">${[...new Set([localCur, "KRW"])].map(c => `<label><input type="radio" name="showcur" value="${c}" ${c === showCur ? "checked" : ""}>${`${c} 기준`}</label>`).join("")}</div><div id="list"></div></div></section>
+  <div class="bar" id="bbar" hidden><button class="main" id="bdone">✔ 완료</button><span class="hint">⊖를 누르면 지워요.</span></div>
   <section class="card"><h2><span class="no">2</span> <span class="t">집계</span></h2>
     <div class="charts"><div class="box chart"><h3>👤 결제자별</h3><div id="c-payer"></div></div><div class="box chart"><h3>🏷️ 구분별</h3><div id="c-cat"></div></div></div></section>
   <div class="foot">${ART.suitcase}${stampHTML(t)}</div>`;
@@ -1949,6 +1965,8 @@ function viewBudget(t, q) {
   }
   const scoped = () => view === "전체" ? B.items : B.items.filter(it => it.day === view);
   function render() {
+    formHome($("#form"));                             // 기록 아래에 열린 수정 창은 먼저 제자리로
+    $("#bbar").hidden = !bedit;
     const days = [...new Set([...t.days.map(d => d.label), ...B.items.map(i => i.day)])].sort((a, b) => dayOrder(a) - dayOrder(b));
     $("#tabs").innerHTML = ["전체", ...days].map(d => `<button class="${d === view ? "on" : ""}" data-v="${esc(d)}">${esc(d)}</button>`).join("");
     const on = $("#tabs .on"); if (on) $("#tabs").scrollLeft = on.offsetLeft - $("#tabs").clientWidth / 2 + on.offsetWidth / 2; tabBar();
@@ -1959,10 +1977,10 @@ function viewBudget(t, q) {
     Object.keys(groups).sort((a, b) => dayOrder(a) - dayOrder(b)).forEach(day => {
       const list = groups[day].sort((a, b) => toBase(b) - toBase(a));
       h += `<div class="day-sum"><b>${esc(day)} <small style="font-size:1rem;color:#7a7a7a">${esc(dayDate(day))}</small></b><span>${shown(list.reduce((s, it) => s + toBase(it), 0))}</span></div>`;
-      h += list.map(it => `<div class="item" data-sw="${it.id}"><button class="minus" data-del="${it.id}" aria-label="삭제">−</button><span class="cat">${CATS[it.cat] || "📌"}</span>
+      h += list.map(it => `<div class="item${bedit ? " editing" : ""}" data-sw="${it.id}">${bedit ? `<button class="minus" data-del="${it.id}" aria-label="삭제">−</button>` : ""}<span class="cat">${CATS[it.cat] || "📌"}</span>
         <span class="what"><b>${esc(it.place || it.cat)}</b><small>${esc(it.cat)} · ${esc(it.method)} · ${esc(it.payer)}${it.memo ? " · " + esc(it.memo) : ""}</small></span>
         <span class="amt">${it.cur === showCur ? money(it.amount, it.cur) : shown(toBase(it))}</span>
-        ${it.files && it.files.length ? `<span class="files">${it.files.map((f, k) => `<a href="#" class="receipt" data-id="${it.id}" data-k="${k}">${f.shared ? "🧾" : "🔒"} ${esc(f.name)}</a>`).join("")}</span>` : ""}</div>`).join("");   // 수정은 꾸욱 누르기, 삭제는 ⊖
+        ${it.files && it.files.length ? `<span class="files">${it.files.map((f, k) => `<a href="#" class="receipt" data-id="${it.id}" data-k="${k}">${f.shared ? "🧾" : "🔒"} ${esc(f.name)}</a>`).join("")}</span>` : ""}<div class="item-act" hidden><button class="small" data-bedit="${it.id}">✏️ 수정</button></div></div>`).join("");   // 누르면 [✏️ 수정], 꾸욱 누르면 ⊖ 삭제
     });
     $("#list").innerHTML = h;
     charts(B.items);
@@ -2034,7 +2052,8 @@ function viewBudget(t, q) {
   }
   let editId = null;                                  // 수정 중인 기록 (없으면 새로 추가)
   function openAdd(open) { $("#form").hidden = !open; if (open) { $("#form").scrollIntoView({ behavior: "smooth", block: "start" }); } else { $("#msg").textContent = ""; editId = null; $("#del-item").hidden = true; } }
-  swipeEdit(".item[data-sw]", el => openEdit(B.items.find(x => x.id === el.dataset.sw)));   // 꾸욱 누르면 그 기록 수정
+  swipeEdit(".item[data-sw]", () => { if (!bedit) { bedit = true; render(); } });
+  $("#bdone").onclick = () => { bedit = false; render(); };
   function openEdit(it) { showPlanRow(false);                             // ✏️ 수정: 기록 내용을 금액 추가 칸에 채워서 열기
     editId = it.id; $("#del-item").hidden = false;
     const radio = (n, v) => { const r = app.querySelector(`[name=${n}][value="${CSS.escape(v)}"]`); if (r) r.checked = true; };
@@ -2048,7 +2067,7 @@ function viewBudget(t, q) {
   }
   const addPayer = () => { const n = (prompt("추가할 결제자 이름을 입력하세요") || "").trim(); if (n && !B.payers.includes(n)) { B.payers.push(n); save(); payersUI(); setPayer(n); render(); } };
 
-  $("#open-add").onclick = () => { editId = null; showPlanRow(false); $("#del-item").hidden = true; ["#place", "#amount", "#memo", "#files"].forEach(k => $(k).value = ""); $("#cur").value = localCur; openAdd(true); };
+  $("#open-add").onclick = () => { formHome($("#form")); editId = null; showPlanRow(false); $("#del-item").hidden = true; ["#place", "#amount", "#memo", "#files"].forEach(k => $(k).value = ""); $("#cur").value = localCur; openAdd(true); };
   const backToPlan = () => { location.hash = `#/trip/${t.id}/plan?day=${encodeURIComponent(q.get("day") || "")}`; };   // 일정에서 왔으면 일정으로
   $("#close-add").onclick = () => q.get("from") === "plan" ? backToPlan() : openAdd(false);
   $("#add-payer").onclick = addPayer;
@@ -2087,6 +2106,9 @@ function viewBudget(t, q) {
     const r = e.target.closest(".receipt");
     if (r) { e.preventDefault(); const it = B.items.find(x => x.id === r.dataset.id); return showViewer(it.files[r.dataset.k], t); }
     const mi = e.target.closest("[data-del]"); if (mi) return delItem(B.items.find(x => x.id === mi.dataset.del));   // ⊖ 누르면 삭제
+    const be = e.target.closest("[data-bedit]"); if (be) { openEdit(B.items.find(x => x.id === be.dataset.bedit)); be.parentElement.hidden = true; formUnder($("#form"), be.closest(".item")); return $("#form").scrollIntoView({ behavior: "smooth", block: "start" }); }   // 그 기록 아래에서 수정
+    const it = e.target.closest(".item"); if (!it || e.target.closest(".form-li, a, button")) return;
+    const box = it.querySelector(".item-act"), was = !box.hidden; $$(".item-act").forEach(x => x.hidden = true); box.hidden = was;   // 누르면 [✏️ 수정] 보이기·숨기기
   };
   $("#del-item").onclick = () => delItem(B.items.find(x => x.id === editId));   // 수정 중인 기록 삭제
   async function delItem(it) {
