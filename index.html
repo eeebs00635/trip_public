@@ -587,7 +587,27 @@ function newTrip({ name, dest, city, places, start, end, withChecklist }) {
 /* 여행지·장소 이름 → 좌표 (무료 오픈스트리트맵 검색)
    - 서버 규칙(1초에 1번)을 지키려고 한 줄로 세워서 1.1초 간격으로 보냄
    - 거절·오류면 다른 무료 검색(Photon)으로 한 번 더 찾음 */
-let geoChain = Promise.resolve(), geoLast = 0;
+let geoChain = Promise.resolve(), geoLast = 0, geoNear = null;   // geoNear: 지금 보는 여행의 중심 (비슷한 이름은 가까운 곳 먼저)
+// 비슷한 말로도 찾기: 오타·띄어쓰기를 봐주는 Photon → 띄어쓰기 없앤 말 / 호텔·역 같은 말 뺀 말 → 위키데이터 한국어 이름
+async function photon(q) {
+  const near = geoNear ? `&lat=${geoNear.lat}&lon=${geoNear.lng}` : "";
+  const r = await fetch("https://photon.komoot.io/api/?limit=5" + near + "&q=" + encodeURIComponent(q));
+  if (!r.ok) throw new Error("검색 서버 응답 " + r.status);
+  return (await r.json()).features.map(f => { const p = f.properties || {};
+    return { lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0], display_name: [p.name, p.street, p.city || p.county, p.state, p.country].filter(Boolean).join(", ") }; });
+}
+async function wikiPlace(q) {
+  const s = await (await fetch(`https://www.wikidata.org/w/api.php?action=wbsearchentities&format=json&origin=*&language=ko&uselang=ko&type=item&limit=5&search=${encodeURIComponent(q)}`)).json();
+  const ids = (s.search || []).map(x => x.id); if (!ids.length) return [];
+  const e = await (await fetch(`https://www.wikidata.org/w/api.php?action=wbgetentities&format=json&origin=*&props=claims|labels&languages=ko|en&ids=${ids.join("|")}`)).json();
+  return ids.map(id => e.entities[id]).map(x => { const c = x && x.claims && x.claims.P625 && x.claims.P625[0].mainsnak.datavalue;
+    return c ? { lat: c.value.latitude, lon: c.value.longitude, display_name: (x.labels.ko || x.labels.en || {}).value || q } : null; }).filter(Boolean)
+    .sort((a, b) => geoNear ? km({ lat: a.lat, lng: a.lon }, geoNear) - km({ lat: b.lat, lng: b.lon }, geoNear) : 0);
+}
+const looser = q => { const t = q.trim(), out = [];
+  if (/\s/.test(t)) out.push(t.replace(/\s+/g, ""));
+  const cut = t.replace(/\s*(호텔|hotel|역|station|점|본점|지점|공항)$/i, "").trim(); if (cut && cut !== t) out.push(cut);
+  return out; };
 const geoCache = {};
 function geocode(q) {
   if (!geoCache[q]) try { const v = JSON.parse(localStorage.getItem("travel-note:geo:" + q)); if (v && v.l.length && Date.now() - v.t < 90 * 864e5) geoCache[q] = v.l; } catch (e) {}   // 찾았던 곳은 이 기기에 90일 저장
@@ -600,12 +620,9 @@ function geocode(q) {
       const r = await fetch("https://nominatim.openstreetmap.org/search?format=json&limit=5&accept-language=ko&q=" + encodeURIComponent(q));
       if (r.ok) list = await r.json();
     } catch (e) {}
-    if (!Array.isArray(list)) {
-      const r = await fetch("https://photon.komoot.io/api/?limit=5&q=" + encodeURIComponent(q));
-      if (!r.ok) throw new Error("검색 서버 응답 " + r.status);
-      list = (await r.json()).features.map(f => { const p = f.properties || {};
-        return { lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0], display_name: [p.name, p.street, p.city || p.county, p.state, p.country].filter(Boolean).join(", ") }; });
-    }
+    if (!Array.isArray(list) || !list.length) list = await photon(q).catch(e => { if (!Array.isArray(list)) throw e; return []; });
+    for (const v of list.length ? [] : looser(q)) { list = await photon(v).catch(() => []); if (list.length) break; }
+    if (!list.length) list = await wikiPlace(q).catch(() => []);
     try { if (list.length) localStorage.setItem("travel-note:geo:" + q, JSON.stringify({ t: Date.now(), l: list.slice(0, 5) })); } catch (e) {}
     return (geoCache[q] = list);
   };
@@ -955,7 +972,7 @@ function route() {
   if (!auth) { syncStop(); return viewLogin(); }           // 로그인해야 쓸 수 있어요
   if (p[0] === "join") { syncStop(); return viewJoin(p[1]); }
   if (!p.length) { syncStop(); rerender = viewHome; return viewHome(); }
-  const t = findTrip(p[1]);
+  const t = findTrip(p[1]); geoNear = t && t.center || null;
   if (p[0] === "trip" && !t && !route.looked) {            // 이 기기에 아직 없는 여행 → 계정에서 받아 와서 다시
     route.looked = true; app.innerHTML = `<div class="top"><h1><span class="brush">불러오는 중…</span></h1></div>`;
     syncTripList().catch(() => {}).then(() => { route(); route.looked = false; }); return;
