@@ -150,6 +150,7 @@
   .trip:nth-child(odd) { transform:rotate(-.5deg); } .trip:nth-child(even) { transform:rotate(.4deg); }
   .trip b { font-family:"Do Hyeon",sans-serif; font-weight:400; font-size:1.3rem; }
   .trip small { grid-column:1; color:var(--sub); }
+  .trip .leave { grid-column:2; grid-row:2; align-self:end; justify-self:end; font-size:.85rem; padding:2px 10px; min-height:0; color:var(--sub); border-color:#ccc; background:#fff; }
   .trip .dd { grid-row:1 / span 2; grid-column:2; font-family:"Nanum Pen Script",cursive; font-size:1.6rem; color:var(--pen);
               border:2px solid var(--pen); border-radius:50% 46% 52% 44%; padding:0 10px; }
 
@@ -1009,8 +1010,23 @@ addEventListener("hashchange", route);
    ===================================================================== */
 const tripCards = () => trips.length ? [...trips].sort((a, b) => a.start.localeCompare(b.start)).map(t => `
       <a class="trip" href="#/trip/${t.id}"><b>${esc(t.name)}</b><span class="dd">${ddayOf(t)}</span>
-        <small>📍 ${esc(placeName(t))}<br>${esc(t.start.replace(/-/g, "."))}-${esc(t.end.replace(/-/g, "."))}<br><span data-mem="${esc(t.share || "")}">${esc(localStorage.getItem("travel-note:mem:" + t.share) || "")}</span></small></a>`).join("")
+        <small>📍 ${esc(placeName(t))}<br>${esc(t.start.replace(/-/g, "."))}-${esc(t.end.replace(/-/g, "."))}<br><span data-mem="${esc(t.share || "")}">${esc(localStorage.getItem("travel-note:mem:" + t.share) || "")}</span></small>
+        <button class="small leave" data-leave="${t.id}">🚪 나가기</button></a>`).join("")
   : `<div class="box empty">아직 여행이 없어요. 아래에서 새 여행을 만들어 보세요.</div>`;
+// 🚪 여행에서 나만 나가기: 내 목록에서 빠지고, 일행은 계속 씀 (나 혼자면 여행 자체를 지움)
+async function leaveTrip(t) {
+  let m = {}, owner = t.owner; try { [m, owner] = await Promise.all([db(`trips/${t.id}/members`), db(`trips/${t.id}/owner`)]); } catch (e) {}
+  const others = Object.keys(m || {}).filter(u => u !== auth.uid), alone = !others.length && owner === auth.uid;
+  if (!confirm(alone ? `'${t.name}' 여행에는 나 혼자예요. 나가면 여행이 삭제되고 되돌릴 수 없어요. 나갈까요?`
+    : `'${t.name}' 여행에서 나갈까요? 내 목록에서만 빠지고, 일행(${others.map(u => m[u].name).join(", ")})은 계속 쓸 수 있어요.`)) return;
+  try {
+    await db("", "PATCH", alone ? { [`trips/${t.id}`]: null, [`users/${auth.uid}/trips/${t.id}`]: null }
+      : { [`trips/${t.id}/members/${auth.uid}`]: null, [`users/${auth.uid}/trips/${t.id}`]: null });
+  } catch (e) { return alert("나가지 못했어요. 인터넷 연결을 확인해 주세요. (" + e.message + ")"); }
+  for (const it of (t.budget && t.budget.items) || []) for (const f of it.files || []) await files.del(f.key).catch(() => {});
+  localStorage.removeItem(lastKey(t.id)); trips = trips.filter(x => x.id !== t.id); saveLocal();
+  const box = $(".trips"); if (box) { box.innerHTML = tripCards(); fillMembers(); }
+}
 function fillMembers() {                            // 여행 목록: 👥 참여자 이름 (서버에서 받아 오고, 다음엔 바로 보이게 저장)
   if (!auth) return;
   app.querySelectorAll("[data-mem]").forEach(async el => { const code = el.dataset.mem; if (!code) return;
@@ -1057,6 +1073,7 @@ function viewHome() {
   </section>
 `;
   $("#logout").onclick = logout; fillMembers();
+  app.onclick = e => { const b = e.target.closest("[data-leave]"); if (!b) return; e.preventDefault(); e.stopPropagation(); leaveTrip(trips.find(x => x.id === b.dataset.leave)); };   // 카드 열기 대신 나가기
   $("#rename").onclick = () => {                  // 일행에게 보일 내 이름
     const n = (prompt("일행에게 보일 내 이름을 적어 주세요", myName()) || "").trim().slice(0, 20); if (!n) return;
     localStorage.setItem(NAME_KEY, n); db(`users/${auth.uid}/name`, "PUT", n).catch(() => {});
