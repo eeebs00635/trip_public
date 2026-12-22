@@ -2108,6 +2108,7 @@ function viewBudget(t, q) {
     const mi = e.target.closest("[data-del]"); if (mi) return delItem(B.items.find(x => x.id === mi.dataset.del));   // ⊖ 누르면 삭제
     const be = e.target.closest("[data-bedit]"); if (be) { openEdit(B.items.find(x => x.id === be.dataset.bedit)); be.parentElement.hidden = true; formUnder($("#form"), be.closest(".item")); return $("#form").scrollIntoView({ behavior: "smooth", block: "start" }); }   // 그 기록 아래에서 수정
     const it = e.target.closest(".item"); if (!it || e.target.closest(".form-li, a, button")) return;
+    if (bedit) { openEdit(B.items.find(x => x.id === it.dataset.sw)); formUnder($("#form"), it); return $("#form").scrollIntoView({ behavior: "smooth", block: "start" }); }   // ⊖ 편집 중: 누르면 바로 그 아래에서 수정 (일정과 같게)
     const box = it.querySelector(".item-act"), was = !box.hidden; $$(".item-act").forEach(x => x.hidden = true); box.hidden = was;   // 누르면 [✏️ 수정] 보이기·숨기기
   };
   $("#del-item").onclick = () => delItem(B.items.find(x => x.id === editId));   // 수정 중인 기록 삭제
