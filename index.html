@@ -302,6 +302,9 @@
   .tx { margin:6px 0; padding:6px 10px; background:var(--yel-s); border-radius:8px; font-weight:700; }
   .rates { display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:8px; }
   .rates label { display:grid; grid-template-columns:auto 1fr; gap:6px; align-items:center; }
+  .modeck { display:flex; flex-wrap:wrap; gap:6px 8px; font-size:.95em; align-items:center; min-width:0; } .modeck .br { flex-basis:100%; height:0; }
+  .modeck label { display:inline-flex; align-items:center; gap:2px; font-weight:700; color:var(--pen-d); white-space:nowrap; }
+  .modeck input { width:18px; height:18px; margin:0; flex:none; }
   .pchips { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; } .pchips:empty { display:none; }
   .pchip { display:inline-flex; align-items:center; gap:4px; padding:2px 4px 2px 10px; border:2px solid var(--pen); border-radius:999px; font-weight:700; color:var(--pen-d); background:#fff; }
   .pchip button { border:0; background:none; padding:0 6px; min-height:0; color:var(--pen-d); font-size:1em; }
@@ -1472,7 +1475,7 @@ function viewPlan(t, q) {
       <label>날짜</label><select id="sf-day">${t.days.map((d, i) => `<option value="${i}">${esc(d.label)} · ${esc(d.date)}</option>`).join("")}</select>
       <label>시간</label><input id="sf-time" type="time">
       <label>장소</label><div><div class="hrow"><input id="sf-name" placeholder="장소 이름 (적으면 지도에서 찾아요)"><button type="button" class="small" id="sf-find">📍 찾기</button></div><div class="ed-results" id="sf-res"></div></div>
-      <label>이동수단</label><div class="chips" id="sf-mode"></div>
+      <label>이동수단</label><div class="modeck" id="sf-mode"></div>
       <label>메모</label><input id="sf-note" placeholder="메모 (주소·링크도 OK)">
       <span></span><div><div class="btn3"><button class="main" type="submit">💾 저장</button><button type="button" id="sf-close">✖ 닫기</button></div><div class="msg" id="sf-msg"></div></div>
     </form>
@@ -1601,7 +1604,7 @@ function viewPlan(t, q) {
 
   /* ➕ 일정 추가 / 고치기 창 */
   const modeOptions = sel => { const on = (sel || "").split(",");   // 여러 개 체크 가능 (아무것도 안 고르면 이동수단 없음)
-    return Object.entries(MODES).map(([k, m]) => `<label><input type="checkbox" value="${k}" ${on.includes(k) ? "checked" : ""}>${m.icon} ${m.name}</label>`).join(""); };
+    return ["walk", "bus", "taxi", "train", "subway", "rent", "plane"].map(k => `<label><input type="checkbox" value="${k}" ${on.includes(k) ? "checked" : ""}>${MODES[k].name}</label>${k === "train" ? `<i class="br"></i>` : ""}`).join(""); };   // 첫 줄: 도보·버스·택시·기차
   let formStop = null, formAt = null, formRes = [];
   function openForm(stop, day) {
     formStop = stop || null; formAt = stop && okStop(stop) ? { lat: stop.lat, lng: stop.lng } : null;
