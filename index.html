@@ -587,7 +587,7 @@ function newTrip({ name, dest, city, places, start, end, withChecklist }) {
 /* 여행지·장소 이름 → 좌표 (무료 오픈스트리트맵 검색)
    - 서버 규칙(1초에 1번)을 지키려고 한 줄로 세워서 1.1초 간격으로 보냄
    - 거절·오류면 다른 무료 검색(Photon)으로 한 번 더 찾음 */
-let geoChain = Promise.resolve(), geoLast = 0, geoNear = null;   // geoNear: 지금 보는 여행의 중심 (비슷한 이름은 가까운 곳 먼저)
+let geoChain = Promise.resolve(), geoLast = 0, geoNear = null, geoNearName = "";   // geoNear: 지금 보는 여행의 중심 (비슷한 이름은 가까운 곳 먼저)
 // 비슷한 말로도 찾기: 오타·띄어쓰기를 봐주는 Photon → 띄어쓰기 없앤 말 / 호텔·역 같은 말 뺀 말 → 위키데이터 한국어 이름
 async function photon(q) {
   const near = geoNear ? `&lat=${geoNear.lat}&lon=${geoNear.lng}` : "";
@@ -603,6 +603,15 @@ async function wikiPlace(q) {
   return ids.map(id => e.entities[id]).map(x => { const c = x && x.claims && x.claims.P625 && x.claims.P625[0].mainsnak.datavalue;
     return c ? { lat: c.value.latitude, lon: c.value.longitude, display_name: (x.labels.ko || x.labels.en || {}).value || q } : null; }).filter(Boolean)
     .sort((a, b) => geoNear ? km({ lat: a.lat, lng: a.lon }, geoNear) - km({ lat: b.lat, lng: b.lon }, geoNear) : 0);
+}
+// 한글로 적은 외국 장소 이름 → Worker AI가 영어·현지어 이름으로 바꿔 줌 (예: 에스리드 호텔 난바 다이코쿠초 → ESLEAD HOTEL Namba Daikokucho)
+let aiPlaceOff = false;                              // Worker에 아직 기능이 없으면 이번 접속 동안은 안 물어봄
+async function aiPlaceNames(q) {
+  if (aiPlaceOff || !auth || !/[가-힣]/.test(q)) return [];
+  const r = await fetch(AUTH_WORKER + "/place-name", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + await idToken() },
+    body: JSON.stringify({ q, near: geoNearName || "" }) }).catch(() => null);
+  if (!r || !r.ok) { aiPlaceOff = r ? r.status !== 401 : false; return []; }   // Worker에 기능이 없으면(404 등) 이번 접속 동안 끔
+  const j = await r.json().catch(() => ({})); return (j.names || []).filter(n => n && n !== q).slice(0, 3);
 }
 const looser = q => { const t = q.trim(), out = [];
   if (/\s/.test(t)) out.push(t.replace(/\s+/g, ""));
@@ -623,6 +632,7 @@ function geocode(q) {
     if (!Array.isArray(list) || !list.length) list = await photon(q).catch(e => { if (!Array.isArray(list)) throw e; return []; });
     for (const v of list.length ? [] : looser(q)) { list = await photon(v).catch(() => []); if (list.length) break; }
     if (!list.length) list = await wikiPlace(q).catch(() => []);
+    for (const n of list.length ? [] : await aiPlaceNames(q).catch(() => [])) { list = await photon(n).catch(() => []); if (list.length) break; }   // AI가 바꾼 이름으로
     try { if (list.length) localStorage.setItem("travel-note:geo:" + q, JSON.stringify({ t: Date.now(), l: list.slice(0, 5) })); } catch (e) {}
     return (geoCache[q] = list);
   };
@@ -972,7 +982,7 @@ function route() {
   if (!auth) { syncStop(); return viewLogin(); }           // 로그인해야 쓸 수 있어요
   if (p[0] === "join") { syncStop(); return viewJoin(p[1]); }
   if (!p.length) { syncStop(); rerender = viewHome; return viewHome(); }
-  const t = findTrip(p[1]); geoNear = t && t.center || null;
+  const t = findTrip(p[1]); geoNear = t && t.center || null; geoNearName = t ? placeName(t) : "";
   if (p[0] === "trip" && !t && !route.looked) {            // 이 기기에 아직 없는 여행 → 계정에서 받아 와서 다시
     route.looked = true; app.innerHTML = `<div class="top"><h1><span class="brush">불러오는 중…</span></h1></div>`;
     syncTripList().catch(() => {}).then(() => { route(); route.looked = false; }); return;
