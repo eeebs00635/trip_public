@@ -1383,6 +1383,8 @@ const MODES = {
   train: { name: "기차", icon: "🚆", color: "#7b4bd1" }, bus: { name: "버스", icon: "🚌", color: "#e08a1e" },
   taxi: { name: "택시", icon: "🚕", color: "#c9a400" }, rent: { name: "렌트카", icon: "🚗", color: "#0f766e" },
   plane: { name: "비행기", icon: "✈️", color: "#d9534f", dash: "8 8" } };
+const modesOf = s => (s.mode || "").split(",").filter(k => MODES[k]);   // 이동수단 여러 개: "walk,subway"
+const mainMode = s => MODES[modesOf(s).find(k => k !== "walk") || modesOf(s)[0]] || MODES.walk;   // 지도 선 색: 도보 말고 탄 것 우선
 const okStop = s => typeof s.lat === "number" && typeof s.lng === "number" && isFinite(s.lat) && isFinite(s.lng);
 /* 🏨✈️🚆 준비 페이지의 숙박·항공·기차 → 일정에 자동으로 넣기
    - 자동으로 넣은 일정에는 auto 표시(내용으로 만든 이름)를 붙여 둠: 준비 내용이 바뀌면 옛것은 빼고 새것을 넣음
@@ -1470,7 +1472,7 @@ function viewPlan(t, q) {
       <label>날짜</label><select id="sf-day">${t.days.map((d, i) => `<option value="${i}">${esc(d.label)} · ${esc(d.date)}</option>`).join("")}</select>
       <label>시간</label><input id="sf-time" type="time">
       <label>장소</label><div><div class="hrow"><input id="sf-name" placeholder="장소 이름 (적으면 지도에서 찾아요)"><button type="button" class="small" id="sf-find">📍 찾기</button></div><div class="ed-results" id="sf-res"></div></div>
-      <label>이동수단</label><select id="sf-mode"></select>
+      <label>이동수단</label><div class="chips" id="sf-mode"></div>
       <label>메모</label><input id="sf-note" placeholder="메모 (주소·링크도 OK)">
       <span></span><div><div class="btn3"><button class="main" type="submit">💾 저장</button><button type="button" id="sf-close">✖ 닫기</button></div><div class="msg" id="sf-msg"></div></div>
     </form>
@@ -1515,10 +1517,10 @@ function viewPlan(t, q) {
           .bindPopup(`<b>${esc(s.name)}</b><br>${esc(tm(s.time))} ${esc(s.note)}`).addTo(layer);
         m.stop = s; m.day = d; markers.push(m); bounds.push([s.lat, s.lng]);
         html += `<li data-k="${markers.length - 1}">${st.editing ? `<input type="checkbox" class="pick" data-k="${markers.length - 1}">` : ""}<span class="tm">${esc(tm(s.time))}</span><span class="n">${num}</span>` +
-          `<div class="bd"><b>${esc(s.name)}</b><small>${s.mode && MODES[s.mode] && !(s.note || "").startsWith(MODES[s.mode].icon.replace("\ufe0f", "")) ? MODES[s.mode].icon : ""} ${linkify(s.note)}</small></div>` +   // 메모가 같은 그림으로 시작하면 이동수단 그림은 한 번만
+          `<div class="bd"><b>${esc(s.name)}</b><small>${modesOf(s).map(k => MODES[k].icon).filter(ic => !(s.note || "").startsWith(ic.replace("\ufe0f", ""))).join("")} ${linkify(s.note)}</small></div>` +   // 메모가 같은 그림으로 시작하면 이동수단 그림은 한 번만
           (st.editing ? `<span class="drag" title="끌어서 순서 바꾸기">☰</span>` : `<div class="food" hidden></div>`) + `</li>`;
         if (i > 0) {
-          const a = stops[i - 1], mo = MODES[s.mode] || MODES.walk;
+          const a = stops[i - 1], mo = mainMode(s);
           const line = L.polyline([[a.lat, a.lng], [s.lat, s.lng]], { color: mo.color, weight: 5, opacity: .85, dashArray: mo.dash }).addTo(layer);
           segs.push({ a, b: s, line, mk: markers.length - 1 });
         }
@@ -1598,7 +1600,8 @@ function viewPlan(t, q) {
   }
 
   /* ➕ 일정 추가 / 고치기 창 */
-  const modeOptions = sel => `<option value="">이동수단 없음 (첫 장소)</option>` + Object.entries(MODES).map(([k, m]) => `<option value="${k}" ${k === sel ? "selected" : ""}>${m.icon} ${m.name}</option>`).join("");
+  const modeOptions = sel => { const on = (sel || "").split(",");   // 여러 개 체크 가능 (아무것도 안 고르면 이동수단 없음)
+    return Object.entries(MODES).map(([k, m]) => `<label><input type="checkbox" value="${k}" ${on.includes(k) ? "checked" : ""}>${m.icon} ${m.name}</label>`).join(""); };
   let formStop = null, formAt = null, formRes = [];
   function openForm(stop, day) {
     formStop = stop || null; formAt = stop && okStop(stop) ? { lat: stop.lat, lng: stop.lng } : null;
@@ -1630,7 +1633,7 @@ function viewPlan(t, q) {
     const name = $("#sf-name").value.trim(); if (!name) { $("#sf-msg").textContent = "장소 이름을 적어 주세요."; return; }
     if (!formAt) { $("#sf-msg").textContent = "🔎 위치를 찾는 중…"; await findPlace(true); }
     if (!formAt) { $("#sf-msg").textContent = "위치를 못 찾았어요. 이름을 바꿔 [📍 찾기]로 골라 주세요."; return; }
-    const day = t.days[+$("#sf-day").value], data = { time: $("#sf-time").value || ":", name, lat: formAt.lat, lng: formAt.lng, mode: $("#sf-mode").value, note: $("#sf-note").value.trim() };
+    const day = t.days[+$("#sf-day").value], data = { time: $("#sf-time").value || ":", name, lat: formAt.lat, lng: formAt.lng, mode: [...app.querySelectorAll("#sf-mode input:checked")].map(x => x.value).join(","), note: $("#sf-note").value.trim() };
     let s0 = formStop;
     if (s0) { const from = t.days.find(d => d.stops.includes(s0)); Object.assign(s0, data); if (from !== day) { from.stops.splice(from.stops.indexOf(s0), 1); day.stops.push(s0); } }
     else { s0 = data; let i = goodTime(data.time) ? day.stops.findIndex(x => goodTime(x.time) && x.time > data.time) : -1; day.stops.splice(i < 0 ? day.stops.length : i, 0, s0); }   // 시간 순서 자리에
