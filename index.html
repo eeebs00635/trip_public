@@ -594,7 +594,7 @@ function newTrip({ name, dest, city, places, start, end, withChecklist }) {
 /* 여행지·장소 이름 → 좌표 (무료 오픈스트리트맵 검색)
    - 서버 규칙(1초에 1번)을 지키려고 한 줄로 세워서 1.1초 간격으로 보냄
    - 거절·오류면 다른 무료 검색(Photon)으로 한 번 더 찾음 */
-let geoChain = Promise.resolve(), geoLast = 0, geoNear = null, geoNearName = "";   // geoNear: 지금 보는 여행의 중심 (비슷한 이름은 가까운 곳 먼저)
+let geoChain = Promise.resolve(), geoLast = 0, geoNear = null, geoNearName = "", geoKorea = false;   // geoNear: 지금 보는 여행의 중심 (비슷한 이름은 가까운 곳 먼저)
 // 비슷한 말로도 찾기: 오타·띄어쓰기를 봐주는 Photon → 띄어쓰기 없앤 말 / 호텔·역 같은 말 뺀 말 → 위키데이터 한국어 이름
 async function photon(q) {
   const near = geoNear ? `&lat=${geoNear.lat}&lon=${geoNear.lng}` : "";
@@ -625,7 +625,21 @@ const looser = q => { const t = q.trim(), out = [];
   const cut = t.replace(/\s*(호텔|hotel|역|station|점|본점|지점|공항)$/i, "").trim(); if (cut && cut !== t) out.push(cut);
   return out; };
 const geoCache = {};
-function geocode(q) {
+// 🇰🇷 국내 장소: 카카오 장소 검색(Worker /kakao-place)으로 지점·주소까지 (예: 옥된장 → 옥된장 ○○점들)
+let kakaoOff = false;
+async function kakaoPlaces(q) {
+  if (kakaoOff || !auth || !/[가-힣]/.test(q)) return [];
+  const r = await fetch(AUTH_WORKER + "/kakao-place", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + await idToken() },
+    body: JSON.stringify({ q, x: geoNear ? geoNear.lng : null, y: geoNear ? geoNear.lat : null }) }).catch(() => null);
+  if (!r || !r.ok) { kakaoOff = r ? r.status !== 401 : false; return []; }   // Worker에 기능이 없으면 이번 접속 동안 끔
+  return ((await r.json().catch(() => ({}))).places || []);
+}
+function geocode(q, strict) {                        // strict: 정확히 맞는 것만 (비슷한 말·AI 단계 건너뜀)
+  if (strict) { const k = "s:" + q; if (geoCache[k]) return Promise.resolve(geoCache[k]);
+    const run = async () => { const wait = geoLast + 1100 - Date.now(); if (wait > 0) await new Promise(ok => setTimeout(ok, wait)); geoLast = Date.now();
+      const r = await fetch("https://nominatim.openstreetmap.org/search?format=json&limit=5&accept-language=ko&q=" + encodeURIComponent(q)).catch(() => null);
+      return (geoCache[k] = r && r.ok ? await r.json().catch(() => []) : []); };
+    const p = geoChain.then(run, run); geoChain = p.catch(() => {}); return p; }
   if (!geoCache[q]) try { const v = JSON.parse(localStorage.getItem("travel-note:geo:" + q)); if (v && v.l.length && Date.now() - v.t < 90 * 864e5) geoCache[q] = v.l; } catch (e) {}   // 찾았던 곳은 이 기기에 90일 저장
   if (geoCache[q]) return Promise.resolve(geoCache[q]);
   const run = async () => {
@@ -636,6 +650,7 @@ function geocode(q) {
       const r = await fetch("https://nominatim.openstreetmap.org/search?format=json&limit=5&accept-language=ko&q=" + encodeURIComponent(q));
       if (r.ok) list = await r.json();
     } catch (e) {}
+    if (geoKorea && (!Array.isArray(list) || !list.length)) list = await kakaoPlaces(q).catch(() => []);   // 국내 여행이면 카카오 먼저
     if (!Array.isArray(list) || !list.length) list = await photon(q).catch(e => { if (!Array.isArray(list)) throw e; return []; });
     for (const v of list.length ? [] : looser(q)) { list = await photon(v).catch(() => []); if (list.length) break; }
     if (!list.length) list = await wikiPlace(q).catch(() => []);
@@ -989,7 +1004,7 @@ function route() {
   if (!auth) { syncStop(); return viewLogin(); }           // 로그인해야 쓸 수 있어요
   if (p[0] === "join") { syncStop(); return viewJoin(p[1]); }
   if (!p.length) { syncStop(); rerender = viewHome; return viewHome(); }
-  const t = findTrip(p[1]); geoNear = t && t.center || null; geoNearName = t ? placeName(t) : "";
+  const t = findTrip(p[1]); geoNear = t && t.center || null; geoNearName = t ? placeName(t) : ""; geoKorea = !!t && placesOf(t).some(p => p.dest === "대한민국");
   if (p[0] === "trip" && !t && !route.looked) {            // 이 기기에 아직 없는 여행 → 계정에서 받아 와서 다시
     route.looked = true; app.innerHTML = `<div class="top"><h1><span class="brush">불러오는 중…</span></h1></div>`;
     syncTripList().catch(() => {}).then(() => { route(); route.looked = false; }); return;
@@ -1194,7 +1209,8 @@ async function hotelFind(t, i) {
   if (!h.name.trim()) { box.textContent = "숙소명을 먼저 적어 주세요."; return; }
   box.textContent = "지도에서 찾는 중…";
   try {
-    let r = await geocode(h.name + " " + placeQuery(t)); if (!r.length) r = await geocode(h.name);
+    let r = await geocode(h.name + " " + placeQuery(t), true); if (!r.length) r = await geocode(h.name);
+    const kr = await kakaoPlaces(h.name).catch(() => []); r = geoKorea ? [...kr, ...r] : [...r, ...kr];   // 🇰🇷 국내 숙소 지점도
     hotelResults[i] = r;
     box.innerHTML = r.length ? r.map((p, k) => `<button type="button" data-hpick="${i}:${k}">📍 ${esc(p.display_name.split(",")[0])} <small>${esc(p.display_name.split(",").slice(1).join(",").trim())}</small></button>`).join("") + `<div class="hint">맞는 곳을 누르면 주소가 들어가요.</div>`
       : `못 찾았어요. 영어·현지어 이름으로 바꾸거나 [🗺️ 지도]에서 찾아 주소를 붙여 넣어 주세요.`;
@@ -1465,7 +1481,7 @@ function autoSync(t) {                     // 바뀐 게 있으면 true
       const d = t.days[w.d];
       if (!d || d.stops.some(s => s.auto === w.key) || (d.skip || []).includes(w.key)) continue;
       let at = w.at;
-      if (!at) try { let r = await geocode(w.stop.name); if (!r.length) r = await geocode(w.stop.name + " " + placeQuery(t));
+      if (!at) try { let r = await geocode(w.stop.name); if (!r.length) r = await geocode(w.stop.name + " " + placeQuery(t), true);
         if (!r.length && w.addr) r = await geocode(w.addr);                                                      // 숙소명으로 못 찾으면 주소로
         if (!r.length && (w.addr || "").includes(",")) r = await geocode(w.addr.split(",").slice(1).join(",").trim());   // 주소 앞부분(건물·동) 빼고 한 번 더
         if (r[0]) at = { lat: +r[0].lat, lng: +r[0].lon }; } catch (e) {}
@@ -1680,7 +1696,8 @@ function viewPlan(t, q) {
     const name = $("#sf-name").value.trim(), box = $("#sf-res"); if (!name) return;
     if (!auto) box.textContent = "🔎 지도에서 찾는 중…";
     try {
-      let r = await geocode(name + " " + placeQuery(t)); if (!r.length) r = await geocode(name);
+      let r = await geocode(name + " " + placeQuery(t), true); if (!r.length) r = await geocode(name);   // 여행지 붙인 말은 정확히만 (엉뚱한 '도쿄' 결과 방지)
+      if (!auto) { const kr = await kakaoPlaces(name).catch(() => []); r = geoKorea ? [...kr, ...r] : [...r, ...kr]; }   // 🇰🇷 국내 지점들도 목록에
       formRes = r;
       if (auto) { if (r[0]) formAt = { lat: +r[0].lat, lng: +r[0].lon }; box.textContent = r[0] ? "" : "못 찾았어요. 영어·현지어 이름으로 바꿔 [📍 찾기]를 눌러 주세요."; return; }
       box.innerHTML = r.length ? r.map((p, k) => `<button type="button" data-pk="${k}">📍 ${esc(p.display_name.split(",")[0])} <small>${esc(p.display_name.split(",").slice(1, 4).join(","))}</small></button>`).join("")
@@ -2047,7 +2064,7 @@ function viewBudget(t, q) {
     if (app.querySelector(".rplan").hidden || !$("#to-plan").checked || !d || !goodTime(time) || !data.place) return;
     const stop = { time, name: data.place, mode: "", note: `🧾 ${CATS[data.cat] || ""} ${data.cur} ${data.amount.toLocaleString()}` };
     const i = d.stops.findIndex(x => goodTime(x.time) && x.time > time); d.stops.splice(i < 0 ? d.stops.length : i, 0, stop);
-    (async () => { let g = await geocode(data.place + " " + placeQuery(t)).catch(() => []); if (!g.length) g = await geocode(data.place).catch(() => []);   // 위치는 뒤에서 찾아 지도에 표시
+    (async () => { let g = await geocode(data.place + " " + placeQuery(t), true).catch(() => []); if (!g.length) g = await geocode(data.place).catch(() => []);   // 위치는 뒤에서 찾아 지도에 표시
       if (g[0]) { stop.lat = +g[0].lat; stop.lng = +g[0].lon; save(); } })();
   }
   let editId = null;                                  // 수정 중인 기록 (없으면 새로 추가)
