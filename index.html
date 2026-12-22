@@ -1117,7 +1117,7 @@ const stampHTML = t => `<div class="stamp"><b>${esc((t.city || t.dest || "").toU
 
 const tm = v => v === ":" ? "" : v || "";
 // 🏨 숙박 편집 칸
-const hotelEdit = (h, i) => {     // goOut·comeIn: 일정에 자동으로 넣을지 (체크한 것만)
+const hotelEdit = (h, i) => {     // 숙소는 체크인·체크아웃·아침 출발·저녁 도착이 일정에 자동으로 들어감
   const at = f => `data-k="hotels" data-i="${i}" data-f="${f}"`;
   return `<div class="ef"><span>기간</span><div class="period"><input type="date" ${at("inDate")} value="${esc(h.inDate)}"><b>~</b><input type="date" ${at("outDate")} value="${esc(h.outDate)}"></div></div>
   <div class="ef"><span>숙소명</span><div class="hrow"><input ${at("name")} value="${esc(h.name)}" placeholder="입력하면 지도에서 주소를 찾아요"><button type="button" class="small" data-hfind="${i}">📍 찾기</button></div></div>
@@ -1126,7 +1126,6 @@ const hotelEdit = (h, i) => {     // goOut·comeIn: 일정에 자동으로 넣�
   <div class="ef"><span>조식</span><div class="bf">${["포함", "비포함"].map(o => `<label><input type="radio" name="bf-${i}" ${at("breakfast")} value="${o}" ${h.breakfast === o ? "checked" : ""}>${o}</label>`).join("")}</div></div>
   <label class="ef"><span>체크인</span><input ${at("checkIn")} data-time inputmode="numeric" maxlength="5" placeholder="00:00" value="${esc(h.checkIn || ":")}"></label>
   <label class="ef"><span>체크아웃</span><input ${at("checkOut")} data-time inputmode="numeric" maxlength="5" placeholder="00:00" value="${esc(h.checkOut || ":")}"></label>
-  <div class="ef"><span>일정 추가</span><div class="bf"><label><input type="checkbox" ${at("goOut")} ${h.goOut ? "checked" : ""}>아침 출발</label><label><input type="checkbox" ${at("comeIn")} ${h.comeIn ? "checked" : ""}>저녁 도착</label></div></div>
   <div class="ef"><span>주소</span><div class="hrow"><input ${at("address")} value="${esc(h.address)}"><button type="button" class="small" data-hmap="${i}">🗺️ 지도</button></div></div>
   <label class="ef"><span>메모</span><input ${at("note")} value="${esc(h.note)}"></label>`;
 };
@@ -1413,8 +1412,8 @@ function autoWanted(t) {
     const off = v => v ? Math.round((parseISO(v) - parseISO(t.start)) / 864e5) : NaN, a = off(h.inDate), z = h.outDate ? off(h.outDate) : a + 1;
     const put = (d, role, time, note, end) => { if (t.days[d]) out.push({ d, key: id + "|" + role + d, src: h, end, at, stop: { time, name: h.name.trim(), mode: "", note } }); };
     for (let d = a; d <= z && isFinite(a); d++) {     // 체크한 것만: 🌅 아침에 숙소에서 출발 / 🌙 저녁에 숙소로 도착
-      if (h.goOut && d > a) put(d, "out", d === z ? h.checkOut || ":" : ":", d === z ? "🏨 체크아웃" : "🏨 숙소에서 출발", false);
-      if (h.comeIn && d < z) put(d, "in", d === a ? h.checkIn || ":" : ":", d === a ? "🏨 체크인" : "🏨 숙소로 돌아옴", true);
+      if (d > a) put(d, "out", d === z ? h.checkOut || ":" : ":", d === z ? "🏨 체크아웃" : "🏨 숙소에서 출발", false);
+      if (d < z) put(d, "in", d === a ? h.checkIn || ":" : ":", d === a ? "🏨 체크인" : "🏨 숙소로 돌아옴", true);
     }
   });
   return out;
