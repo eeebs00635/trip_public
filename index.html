@@ -974,7 +974,7 @@ async function viewJoin(code) {
 let map = null;
 function route() {
   if (map) { map.remove(); map = null; }
-  app.onclick = app.oninput = app.onchange = null; viewPrep.editing = {};
+  app.onclick = app.oninput = app.onchange = viewPrep.editing = {}; swipeCur = null;
   const [path, qs] = (location.hash.slice(1) || "/").split("?");
   const q = new URLSearchParams(qs || ""), p = path.split("/").filter(Boolean);
   scrollTo(0, 0);
@@ -1232,7 +1232,7 @@ function viewPrep(t) {
   const editing = viewPrep.editing || {};
   const n = nightsOf(t);
   const item = (key, i, render) => { const it = t[key][i]; return !editing[key + ":" + i]       // 보기 / [✏️ 수정]을 누르면 ☐ 체크 → 고를 항목을 누르면 입력 칸 + [💾 저장]
-        ? (editing["sel:" + (key === "hotels" ? key : "trans")] ? render(it).replace('<div class="note">', `<div class="note pickable" data-pick="${key}:${i}"><input type="checkbox" class="pick-note" tabindex="-1">${key === "hotels" ? `<span class="drag" title="끌어서 순서 바꾸기">☰</span>` : ""}`) : render(it))
+        ? (editing["sel:" + (key === "hotels" ? key : "trans")] ? render(it).replace('<div class="note">', `<div class="note pickable" data-pick="${key}:${i}"><input type="checkbox" class="pick-note" tabindex="-1">${key === "hotels" ? `<span class="drag" title="끌어서 순서 바꾸기">☰</span>` : ""}`) : render(it).replace('<div class="note">', `<div class="note" data-sw="${key}:${i}">`))
         : `<div class="note">${key === "hotels" ? hotelEdit(it, i) : Object.keys(TEMPLATES[key]).map(k => {
           const v = it[k] ?? "", at = `data-k="${key}" data-i="${i}" data-f="${k}"`;
           const name = k === "company" ? ({ flights: "항공편", trains: "기차명", buses: "버스명" }[key] || LABELS[k]) : LABELS[k];
@@ -1287,6 +1287,7 @@ function viewPrep(t) {
     if (["flights", "trains", "buses"].includes(d.k) && (d.f === "from" || d.f === "to")) { o[d.f + "Lat"] = ""; o[d.f + "Lng"] = ""; }
     if (d.f === "inDate" || d.f === "outDate") { const ps = e.target.parentElement.querySelectorAll("input"); ps.forEach(x => x.classList.toggle("bad", !!(o.inDate && o.outDate && o.outDate < o.inDate))); }
     save(); } };
+  swipeEdit("[data-sw]", el => { const [k, i] = el.dataset.sw.split(":"); viewPrep.editing = { ...viewPrep.editing, [k + ":" + i]: true }; viewPrep(t); });   // 밀면 그 항목 수정
   app.onchange = e => { const d = e.target.dataset; if (d.k === "hotels" && d.f === "name" && e.target.value.trim()) hotelFind(t, +d.i);
     if (["flights", "trains", "buses"].includes(d.k) && (d.f === "from" || d.f === "to") && e.target.value.trim()) spotFind(t, d.k, +d.i, d.f, true); };
   app.onpointerdown = e => {                       // ☰ 끌어서 항공·기차·숙박 순서 바꾸기
@@ -1479,6 +1480,20 @@ function autoSync(t) {                     // 바뀐 게 있으면 true
   })();
 }
 const linkify = s => esc(s).replace(/https?:\/\/[^\s()<>"]+/g, u => `<a class="lnk" href="${u}" target="_blank" rel="noopener">🔗 링크</a>`);
+// 👉 항목을 왼쪽에서 오른쪽으로 밀면 수정 (세로 스크롤·지도 끌기와 안 겹치게 가로로 70px 넘게 밀었을 때만)
+let swipeCur = null;                                  // 지금 페이지의 { sel, fn } — 페이지를 옮기면 비움
+function swipeEdit(sel, fn) { swipeCur = { sel, fn }; }
+{ let x0 = 0, y0 = 0, el = null;
+  app.addEventListener("touchstart", e => { el = swipeCur && e.target.closest(swipeCur.sel);
+    if (!el || e.target.closest("input,select,textarea,a,button,.leaflet-container")) { el = null; return; }
+    x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; }, { passive: true });
+  app.addEventListener("touchmove", e => { if (!el) return; const dx = e.touches[0].clientX - x0, dy = e.touches[0].clientY - y0;
+    if (Math.abs(dy) > 30 && Math.abs(dy) > dx) { el.style.transform = ""; el = null; return; }
+    if (dx > 0) el.style.transform = `translateX(${Math.min(dx, 90)}px)`; }, { passive: true });
+  app.addEventListener("touchend", e => { if (!el) return; const t = el, dx = e.changedTouches[0].clientX - x0, cur = swipeCur; el = null;
+    t.style.transition = "transform .15s"; t.style.transform = ""; setTimeout(() => t.style.transition = "", 160);
+    if (dx > 70 && cur) cur.fn(t); });
+}
 function km(a, b) {
   const R = 6371, r = Math.PI / 180, dLat = (b.lat - a.lat) * r, dLng = (b.lng - a.lng) * r;
   const x = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLng / 2) ** 2;
@@ -1656,6 +1671,7 @@ function viewPlan(t, q) {
     } catch (err) { box.textContent = "지금 지도 검색 서버에 연결이 안 돼요. 잠시 뒤 다시 눌러 주세요."; }
   }
   $("#add-stop").onclick = () => openForm();
+  swipeEdit("#list li[data-k]", li => openForm(markers[li.dataset.k].stop, markers[li.dataset.k].day));   // 밀면 그 일정 수정
   $("#sf-close").onclick = () => { $("#stop-form").hidden = true; };
   $("#sf-find").onclick = () => findPlace(false);
   $("#sf-name").oninput = () => { formAt = null; };
@@ -1940,7 +1956,7 @@ function viewBudget(t, q) {
     Object.keys(groups).sort((a, b) => dayOrder(a) - dayOrder(b)).forEach(day => {
       const list = groups[day].sort((a, b) => toBase(b) - toBase(a));
       h += `<div class="day-sum"><b>${esc(day)} <small style="font-size:1rem;color:#7a7a7a">${esc(dayDate(day))}</small></b><span>${shown(list.reduce((s, it) => s + toBase(it), 0))}</span></div>`;
-      h += list.map(it => `<div class="item"><span class="cat">${CATS[it.cat] || "📌"}</span>
+      h += list.map(it => `<div class="item" data-sw="${it.id}"><span class="cat">${CATS[it.cat] || "📌"}</span>
         <span class="what"><b>${esc(it.place || it.cat)}</b><small>${esc(it.cat)} · ${esc(it.method)} · ${esc(it.payer)}${it.memo ? " · " + esc(it.memo) : ""}</small></span>
         <span class="amt">${it.cur === showCur ? money(it.amount, it.cur) : shown(toBase(it))}</span>
         ${it.files && it.files.length ? `<span class="files">${it.files.map((f, k) => `<a href="#" class="receipt" data-id="${it.id}" data-k="${k}">${f.shared ? "🧾" : "🔒"} ${esc(f.name)}</a>`).join("")}</span>` : ""}
@@ -2016,6 +2032,7 @@ function viewBudget(t, q) {
   }
   let editId = null;                                  // 수정 중인 기록 (없으면 새로 추가)
   function openAdd(open) { $("#form").hidden = !open; if (open) { $("#form").scrollIntoView({ behavior: "smooth", block: "start" }); } else { $("#msg").textContent = ""; editId = null; $("#del-item").hidden = true; } }
+  swipeEdit(".item[data-sw]", el => openEdit(B.items.find(x => x.id === el.dataset.sw)));   // 밀면 그 기록 수정
   function openEdit(it) { showPlanRow(false);                             // ✏️ 수정: 기록 내용을 금액 추가 칸에 채워서 열기
     editId = it.id; $("#del-item").hidden = false;
     const radio = (n, v) => { const r = app.querySelector(`[name=${n}][value="${CSS.escape(v)}"]`); if (r) r.checked = true; };
