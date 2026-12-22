@@ -226,6 +226,7 @@
   .sheet .sheet-ticket .doodle { top:auto; bottom:6px; right:22px; transform:rotate(-6deg); }
   .day-h { display:flex; align-items:baseline; gap:8px; margin:16px 0 4px; }
   .day-h { align-items:center; }
+  .day-h .dplace { width:auto; margin-left:auto; height:31px; padding:0 8px; font-size:16px; }
   .day-h b { display:inline-block; padding:2px 14px; border:2px solid var(--pen); border-radius:12px 16px 12px 14px; background:#fff;   /* 위 날짜 선택 버튼과 같은 동그란 상자 */
              font-family:"Gaegu",sans-serif; font-weight:700; font-size:1rem; color:var(--pen-d); line-height:1.25; }
   .day-h span { font-weight:700; color:var(--sub); }
@@ -416,7 +417,7 @@ function makeDays(t, old = []) {          // 날짜 범위로 Day 1~N 만들기 
   const out = [], n = nightsOf(t) + 1;
   for (let i = 0; i < n; i++) {
     const d = parseISO(t.start); d.setDate(d.getDate() + i);
-    out.push({ label: `Day ${i + 1}`, date: `${d.getMonth() + 1}/${d.getDate()}`, stops: old[i] ? old[i].stops : [] });
+    out.push({ label: `Day ${i + 1}`, date: `${d.getMonth() + 1}/${d.getDate()}`, stops: old[i] ? old[i].stops : [], ...(old[i] && old[i].place ? { place: old[i].place } : {}) });
   }
   return out;
 }
@@ -507,6 +508,16 @@ function linkCity(countryEl, cityEl, ownEl) {
   countryEl.addEventListener("change", () => { cityEl.innerHTML = cityOptions(countryEl.value); cityEl.disabled = !countryEl.value; ownEl.hidden = true; });
   cityEl.addEventListener("change", () => { ownEl.hidden = cityEl.value !== "__own"; if (!ownEl.hidden) ownEl.focus(); });
   return () => cityEl.value === "__own" ? ownEl.value.trim() : cityEl.value;
+}
+// Day마다 머무는 도시 (d.place = "나라|도시", 안 정하면 첫 여행지)
+const placeKey = p => p.dest + "|" + p.city;
+const dayPlace = (t, d) => placesOf(t).find(p => placeKey(p) === d.place) || placesOf(t)[0];
+async function placeCenter(t, p) {                  // 여행지 중심 좌표 (찾으면 저장해서 다음엔 바로)
+  const first = p === placesOf(t)[0] || !t.places || !t.places.length;
+  if (first && t.center) return t.center;
+  if (!first && p.lat != null) return { lat: +p.lat, lng: +p.lng };
+  const r = await geocode(placeQuery(p)); if (!r[0]) throw new Error(`${placeName(p)} 위치를 찾지 못했어요`);
+  const c = { lat: +r[0].lat, lng: +r[0].lon }; if (first) t.center = c; else { p.lat = c.lat; p.lng = c.lng; } return c;
 }
 // 여행지 여러 곳: [＋ 여행지 추가]로 쌓고 ✕로 뺌. 고른 채 추가 안 누른 곳도 함께 들어감
 function multiPlace(countryEl, getCity, box, addBtn, list = [], curFirst = false) {
@@ -1494,7 +1505,9 @@ function viewPlan(t, q) {
     const days = st.view < 0 ? t.days : [t.days[st.view]], bounds = [];
     let num = 0, html = "";
     days.forEach(d => {
-      html += `<div class="day-h"><b>${esc(d.label)}</b><span>${esc(d.date)}</span></div><ol>`;
+      const pl = placesOf(t), di = t.days.indexOf(d);
+      html += `<div class="day-h"><b>${esc(d.label)}</b><span>${esc(d.date)}</span>${pl.length > 1 ? `<select class="dplace" data-di="${di}" aria-label="이날 머무는 도시">${pl.map(p =>
+        `<option value="${esc(placeKey(p))}" ${p === dayPlace(t, d) ? "selected" : ""}>📍 ${esc(p.city || p.dest)}</option>`).join("")}</select>` : ""}</div><ol>`;
       const stops = d.stops.filter(okStop);
       stops.forEach((s, i) => {
         num++;
@@ -1535,6 +1548,7 @@ function viewPlan(t, q) {
   };
 
   /* 일정 목록 클릭: 지도 이동 + 맛집 + 가계부 작성 */
+  $("#list").onchange = e => { const sel = e.target.closest(".dplace"); if (sel) { t.days[+sel.dataset.di].place = sel.value; save(); } };   // Day별 도시
   $("#list").onclick = e => {
     if (st.editing) {                              // 편집 중: 장소를 누르면 그 일정 고치기
       if (e.target.closest(".pick, .drag")) return;
@@ -1783,21 +1797,24 @@ async function recommendTrip(t, btn, only, passKey) {      // only: 보고 있�
   const target = (only >= 0 ? [only] : t.days.map((_, i) => i)).map(i => ({ i, slots: slotsFor(i) })).filter(x => x.slots.length);
   if (!target.length) return alert(only >= 0 ? "이날은 빈 시간이 없어요." : "모든 날에 빈 시간이 없어요.");
   const n = target.reduce((a, x) => a + x.slots.length, 0);
-  if (!confirm(`${placeName(t)} 주변 볼거리로 ${only >= 0 ? t.days[only].label + "의" : target.length + "일의"} 빈 시간 ${n}곳을 채울까요?\n(이미 있는 일정은 그대로 두고, 넣은 뒤 [일정 편집]에서 고칠 수 있어요)`)) return;
+  const groups = [...new Set(target.map(x => dayPlace(t, t.days[x.i])))];   // Day별 도시마다 따로 찾음
+  if (!confirm(`${groups.map(p => p.city || p.dest).join("·")} 주변 볼거리로 ${only >= 0 ? t.days[only].label + "의" : target.length + "일의"} 빈 시간 ${n}곳을 채울까요?\n(이미 있는 일정은 그대로 두고, 넣은 뒤 [일정 편집]에서 고칠 수 있어요)`)) return;
   const label = btn.textContent; btn.disabled = true; btn.textContent = "🔎 찾는 중…";
   try {
-    if (!t.center) { const r = await geocode(placeQuery(t)); if (!r[0]) throw new Error("여행지 위치를 찾지 못했어요"); t.center = { lat: +r[0].lat, lng: +r[0].lon }; }
     const have = new Set(t.days.flatMap(d => d.stops.map(s => s.name)));
     const pass = PASSES[passKey];
-    const pick = async r => { let xs = (await findSights(t.center, r)).filter(x => !have.has(x.name));
-      if (pass) { const sts = await passStations(t.center, r, pass); xs = xs.filter(x => sts.some(s => km(x, s) < 0.8)); }   // 패스 되는 역에서 800m 안
+    let added = 0;
+    for (const place of groups) {
+    const tg = target.filter(x => dayPlace(t, t.days[x.i]) === place), need = tg.reduce((a, x) => a + x.slots.length, 0);
+    const center = await placeCenter(t, place);
+    const pick = async r => { let xs = (await findSights(center, r)).filter(x => !have.has(x.name));
+      if (pass) { const sts = await passStations(center, r, pass); xs = xs.filter(x => sts.some(s => km(x, s) < 0.8)); }   // 패스 되는 역에서 800m 안
       return xs; };
     let sights = await pick(6000);
-    if (sights.length < n) sights = await pick(20000);   // 작은 도시는 넓혀서 다시
-    if (!sights.length) throw new Error(pass ? `${pass.name}로 갈 수 있는 볼거리를 찾지 못했어요. 다른 패스를 골라 보세요.` : "주변에서 추천할 볼거리를 찾지 못했어요");
-    let added = 0;
-    planDays(sights, target.map(x => x.slots.length)).forEach((route, k) => {
-      const { i, slots } = target[k], d = t.days[i];
+    if (sights.length < need) sights = await pick(20000);   // 작은 도시는 넓혀서 다시
+    sights.forEach(x => have.add(x.name));
+    planDays(sights, tg.map(x => x.slots.length)).forEach((route, k) => {
+      const { i, slots } = tg[k], d = t.days[i];
       route.forEach((x, j) => {
         const prev = route[j - 1], st = { time: slots[j], name: x.name, lat: +x.lat, lng: +x.lng,
           mode: prev ? (km(prev, x) < 1.5 ? "walk" : pass ? "subway" : "bus") : "", note: `✨ 추천 · ${x.kind}${pass ? " · 🎫 " + pass.name : ""}` };
@@ -1805,6 +1822,8 @@ async function recommendTrip(t, btn, only, passKey) {      // only: 보고 있�
         added++;
       });
     });
+    }
+    if (!added) throw new Error(pass ? `${pass.name}로 갈 수 있는 볼거리를 찾지 못했어요. 다른 패스를 골라 보세요.` : "주변에서 추천할 볼거리를 찾지 못했어요");
     save(); viewPlan.redraw && viewPlan.redraw();
     alert(`추천 장소 ${added}곳을 넣었어요. 이동수단·시간은 대략으로 넣었으니 [일정 편집]에서 맞게 고쳐 주세요.`); return true;
   } catch (e) {
