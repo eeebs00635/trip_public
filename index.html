@@ -2052,7 +2052,8 @@ function viewBudget(t, q) {
       receiptToPlan(data); showPlanRow(false);
       save();
       if (q.get("from") === "plan") return backToPlan();      // 일정의 [가계부 작성]으로 왔으면 저장 후 일정으로 돌아감
-      $("#amount").value = ""; $("#memo").value = ""; $("#files").value = ""; $("#msg").textContent = "✅ 저장했어요!"; render();   // 가계부에서 쓴 건 그대로 머묾
+      $("#amount").value = ""; $("#place").value = ""; $("#memo").value = ""; $("#files").value = ""; openAdd(false); render();   // 저장하면 창 닫기
+      setSync("✅ 저장했어요!");
     } catch (err) { $("#msg").textContent = "⚠️ " + err.message; }
     $("#save").disabled = false;
   };
