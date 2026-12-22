@@ -301,6 +301,9 @@
   .tx { margin:6px 0; padding:6px 10px; background:var(--yel-s); border-radius:8px; font-weight:700; }
   .rates { display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:8px; }
   .rates label { display:grid; grid-template-columns:auto 1fr; gap:6px; align-items:center; }
+  .pchips { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; } .pchips:empty { display:none; }
+  .pchip { display:inline-flex; align-items:center; gap:4px; padding:2px 4px 2px 10px; border:2px solid var(--pen); border-radius:999px; font-weight:700; color:var(--pen-d); background:#fff; }
+  .pchip button { border:0; background:none; padding:0 6px; min-height:0; color:var(--pen-d); font-size:1em; }
   .payck { display:flex; flex-wrap:wrap; gap:4px 12px; align-items:center; flex:1; }
   .payck label { display:inline-flex; align-items:center; gap:4px; font-weight:700; color:var(--pen-d); white-space:nowrap; }
   .payck input { width:18px; height:18px; margin:0; }
@@ -490,7 +493,10 @@ const CITIES = {
 const cityList = c => (CITIES[c] || "").split(",").filter(Boolean).map(x => x.split(":"));
 const destQuery = d => COUNTRY_EN[d] || d;
 const placeQuery = t => { const c = cityList(t.dest).find(x => x[0] === t.city); return [c ? c[1] : t.city, destQuery(t.dest)].filter(Boolean).join(", "); };
-const placeName = t => t.city && t.city !== t.dest ? `${t.city}, ${t.dest}` : t.dest;
+const placesOf = t => t.places && t.places.length ? t.places : [{ dest: t.dest, city: t.city }];   // 여러 나라·도시 (첫 곳 = 대표, 지도 중심)
+const placeName = t => [...new Set(placesOf(t).map(p => p.dest))].map(d => {      // 예: "오사카·교토, 일본 / 서울, 대한민국"
+  const cs = placesOf(t).filter(p => p.dest === d && p.city && p.city !== d).map(p => p.city);
+  return cs.length ? `${cs.join("·")}, ${d}` : d; }).join(" / ");
 const cityOptions = (country, sel = "") => {
   const list = cityList(country).map(x => x[0]), own = sel && !list.includes(sel);
   return `<option value="">${country ? "도시를 선택하세요" : "나라를 먼저 선택하세요"}</option>` + list.map(c => `<option ${c === sel ? "selected" : ""}>${esc(c)}</option>`).join("") +
@@ -501,6 +507,16 @@ function linkCity(countryEl, cityEl, ownEl) {
   countryEl.addEventListener("change", () => { cityEl.innerHTML = cityOptions(countryEl.value); cityEl.disabled = !countryEl.value; ownEl.hidden = true; });
   cityEl.addEventListener("change", () => { ownEl.hidden = cityEl.value !== "__own"; if (!ownEl.hidden) ownEl.focus(); });
   return () => cityEl.value === "__own" ? ownEl.value.trim() : cityEl.value;
+}
+// 여행지 여러 곳: [＋ 여행지 추가]로 쌓고 ✕로 뺌. 고른 채 추가 안 누른 곳도 함께 들어감
+function multiPlace(countryEl, getCity, box, addBtn, list = [], curFirst = false) {
+  const same = (a, b) => a.dest === b.dest && a.city === b.city;
+  const cur = () => ({ dest: countryEl.value, city: getCity() });
+  const draw = () => { box.innerHTML = list.map((p, i) => `<span class="pchip">📍 ${esc(placeName(p))}<button type="button" data-pi="${i}" aria-label="빼기">✕</button></span>`).join(""); };
+  box.onclick = e => { const b = e.target.closest("[data-pi]"); if (b) { list.splice(+b.dataset.pi, 1); draw(); } };
+  addBtn.onclick = () => { const c = cur(); if (!c.dest || !c.city) return alert("나라와 도시를 먼저 골라 주세요."); if (!list.some(p => same(p, c))) list.push(c); draw(); };
+  draw();
+  return () => { const c = cur(), out = list.filter(p => !same(p, c)); if (c.dest && c.city) curFirst ? out.unshift(c) : out.push(c); return out; };
 }
 const countryOptions = (sel = "") => {
   const opt = c => `<option ${c === sel ? "selected" : ""}>${esc(c)}</option>`;
@@ -546,8 +562,8 @@ const COUNTRY_CUR = { 일본: ["JPY", 9.5], 베트남: ["VND", 0.055], 태국: [
   스위스: ["CHF", 1600], 스리랑카: ["LKR", 4.6], 아랍에미리트: ["AED", 380], 아르헨티나: ["ARS", 1.3], 아이슬란드: ["ISK", 10], 우즈베키스탄: ["UZS", 0.11],
   이집트: ["EGP", 28], 인도: ["INR", 16.5], 인도네시아: ["IDR", 0.085], 체코: ["CZK", 60], 칠레: ["CLP", 1.45], 캄보디아: ["USD", 1400], 캐나다: ["CAD", 1000],
   튀르키예: ["TRY", 38], 페루: ["PEN", 380], 폴란드: ["PLN", 350], 헝가리: ["HUF", 3.8], 호주: ["AUD", 900] };
-function newTrip({ name, dest, city, start, end, withChecklist }) {
-  const t = { id: uid(), name, dest, city, start, end, created: Date.now(), center: null,
+function newTrip({ name, dest, city, places, start, end, withChecklist }) {
+  const t = { id: uid(), name, dest, city, places, start, end, created: Date.now(), center: null,
     checklist: withChecklist ? DEFAULT_CHECKLIST.map(text => ({ text, done: false })) : [],
     flights: [], trains: [], buses: [], hotels: [], days: [],
     budget: { base: "KRW", rates: { ...DEFAULT_RATES }, payers: [myName() || "나"], items: [] } };   // 결제자는 내 이름부터
@@ -671,10 +687,10 @@ async function viewAuth(q) {                      // #/auth?token=…
    - 참여자는 모두 같은 권한(보기·고치기·초대). 서버에서 여행을 지우는 것만 만든 사람이 할 수 있어요.
    - 구역(체크리스트·항공·기차·숙박·일정·가계부 항목 하나하나) 단위로 바뀐 것만 올림
    ===================================================================== */
-const SECTIONS = ["name", "dest", "city", "start", "end", "center", "checklist", "flights", "trains", "buses", "hotels", "days"];
+const SECTIONS = ["name", "dest", "city", "places", "start", "end", "center", "checklist", "flights", "trains", "buses", "hotels", "days"];
 const listOf = v => Array.isArray(v) ? v.filter(x => x != null) : v ? Object.values(v) : [];
 function norm(k, v) {                       // 서버는 빈 목록·빈 값을 지우므로 기본값으로 맞춤
-  if (["checklist", "flights", "trains", "buses", "hotels"].includes(k)) return listOf(v);
+  if (["checklist", "flights", "trains", "buses", "hotels", "places"].includes(k)) return listOf(v);
   if (k === "days") return listOf(v).map(d => ({ ...d, stops: listOf(d.stops) }));
   if (k === "budget/payers") return listOf(v).length ? listOf(v) : ["나"];
   if (k === "budget/rates") return v || { KRW: 1 };
@@ -975,7 +991,8 @@ function viewHome() {
       <form class="f" id="step1">
         <span class="tag" style="grid-column:1/-1">STEP 1 / 2 · 어디로, 언제 가세요?</span>
         <label>나라</label><select id="n-dest" required><option value="">나라를 선택하세요</option>${countryOptions()}</select>
-        <label>도시</label><div><select id="n-city" disabled>${cityOptions("")}</select><input id="n-city-own" placeholder="도시 이름을 적어 주세요" hidden style="margin-top:6px"></div>
+        <label>도시</label><div><select id="n-city" disabled>${cityOptions("")}</select><input id="n-city-own" placeholder="도시 이름을 적어 주세요" hidden style="margin-top:6px">
+          <button type="button" class="small" id="n-add" style="margin-top:6px">＋ 여행지 추가</button><div class="pchips" id="n-places"></div></div>
         <label style="align-self:start;padding-top:10px">여행 기간</label>
         <div><div class="cal" id="cal" style="margin-top:0"></div>
           <input type="hidden" id="n-start"><input type="hidden" id="n-end"></div>
@@ -1015,17 +1032,18 @@ function viewHome() {
   $(".close-new").onclick = () => { $("#new").hidden = true; $("#open-new").hidden = false; };
   let autoName = "";
   const getCity = linkCity($("#n-dest"), $("#n-city"), $("#n-city-own"));
+  const getPlaces = multiPlace($("#n-dest"), getCity, $("#n-places"), $("#n-add"));
   $("#step1").onsubmit = e => {          // 1단계: 나라 · 날짜
     e.preventDefault();
     const v = { start: $("#n-start").value, end: $("#n-end").value };
-    if (!getCity()) { $("#n-msg").textContent = "도시를 선택해 주세요."; return; }
+    if (!getPlaces().length) { $("#n-msg").textContent = "도시를 선택해 주세요."; return; }
     if (!v.start) { $("#n-msg").textContent = "달력에서 출발일을 눌러 주세요."; return; }
     if (!v.end) { $("#n-msg").textContent = "달력에서 도착일을 한 번 더 눌러 주세요."; return; }
     if (v.end < v.start) { $("#n-msg").textContent = "도착일이 출발일보다 빨라요."; return; }
     if (nightsOf(v) > 60) { $("#n-msg").textContent = "여행 기간은 61일까지 만들 수 있어요."; return; }
     $("#n-msg").textContent = "";
-    const where = { dest: $("#n-dest").value, city: getCity() }, n = nightsOf(v), name = $("#n-name");
-    if (!name.value || name.value === autoName) name.value = autoName = `${where.city} 여행`;   // 기본 여행명 (직접 고친 이름은 유지)
+    const where = { places: getPlaces() }, n = nightsOf(v), name = $("#n-name");
+    if (!name.value || name.value === autoName) name.value = autoName = `${where.places.map(p => p.city).join("·")} 여행`;   // 기본 여행명 (직접 고친 이름은 유지)
     $("#n-sum").innerHTML = `<b class="msg">📍 ${esc(placeName(where))} · ${md(v.start)} - ${md(v.end)} (${n}박 ${n + 1}일)</b>`;
     $("#step1").hidden = true; $("#step2").hidden = false; name.focus(); name.select();
   };
@@ -1034,7 +1052,7 @@ function viewHome() {
   $("#cal").addEventListener("click", () => { $("#n-msg").textContent = ""; });
   $("#step2").onsubmit = e => {          // 2단계: 여행명 → 만들기
     e.preventDefault();
-    const v = { name: $("#n-name").value.trim(), dest: $("#n-dest").value, city: getCity(), start: $("#n-start").value, end: $("#n-end").value, withChecklist: $("#n-chk").checked };
+    const ps = getPlaces(), v = { name: $("#n-name").value.trim(), dest: ps[0].dest, city: ps[0].city, places: ps, start: $("#n-start").value, end: $("#n-end").value, withChecklist: $("#n-chk").checked };
     const t = newTrip(v), btn = e.submitter || $("#step2 [type=submit]"); btn.disabled = true;
     createOnServer(t).then(() => {
       trips.push(t); saveLocal(); location.hash = `#/trip/${t.id}`;
@@ -1296,7 +1314,8 @@ function viewSettings(t) {
     <form class="box f" id="set">
       <label>여행명</label><input id="s-name" value="${esc(t.name)}" required>
       <label>나라</label><select id="s-dest" required>${countryOptions(t.dest)}</select>
-      <label>도시</label><div><select id="s-city">${cityOptions(t.dest, t.city)}</select><input id="s-city-own" placeholder="도시 이름을 적어 주세요" hidden style="margin-top:6px"></div>
+      <label>도시</label><div><select id="s-city">${cityOptions(t.dest, t.city)}</select><input id="s-city-own" placeholder="도시 이름을 적어 주세요" hidden style="margin-top:6px">
+        <button type="button" class="small" id="s-add" style="margin-top:6px">＋ 여행지 추가</button><div class="pchips" id="s-places"></div></div>
       <label>출발일</label><input id="s-start" type="date" value="${t.start}" required>
       <label>도착일</label><input id="s-end" type="date" value="${t.end}" required>
       <span></span><div><button class="main" type="submit">💾 설정 저장</button><div class="msg" id="s-msg"></div></div>
@@ -1305,6 +1324,7 @@ function viewSettings(t) {
   </section>
   <div class="foot">${ART.suitcase}${stampHTML(t)}</div>`;
   const getSetCity = linkCity($("#s-dest"), $("#s-city"), $("#s-city-own"));
+  const getSetPlaces = multiPlace($("#s-dest"), getSetCity, $("#s-places"), $("#s-add"), placesOf(t).slice(1).map(p => ({ ...p })), true);   // 첫 곳(대표)은 위 칸에
   $("#set").onsubmit = e => {
     e.preventDefault();
     const start = $("#s-start").value, end = $("#s-end").value;
@@ -1312,9 +1332,9 @@ function viewSettings(t) {
     const newN = Math.round((parseISO(end) - parseISO(start)) / 864e5) + 1;
     const lost = t.days.slice(newN).filter(d => d.stops.length).length;
     if (lost && !confirm(`기간이 줄어서 뒤쪽 ${lost}일의 일정이 지워져요. 계속할까요?`)) return;
-    const city = getSetCity(); if (!city) { $("#s-msg").textContent = "도시를 선택해 주세요."; return; }
-    const destChanged = t.dest !== $("#s-dest").value || t.city !== city;
-    Object.assign(t, { name: $("#s-name").value.trim(), dest: $("#s-dest").value, city, start, end });
+    const ps = getSetPlaces(); if (!ps.length) { $("#s-msg").textContent = "도시를 선택해 주세요."; return; }
+    const destChanged = t.dest !== ps[0].dest || t.city !== ps[0].city;
+    Object.assign(t, { name: $("#s-name").value.trim(), dest: ps[0].dest, city: ps[0].city, places: ps, start, end });
     t.days = makeDays(t, t.days); save();
     if (destChanged) geocode(placeQuery(t)).then(r => { if (r[0]) { t.center = { lat: +r[0].lat, lng: +r[0].lon }; save(); } }).catch(() => {});
     location.hash = `#/trip/${t.id}`;   // 저장하면 준비 페이지로
@@ -1739,9 +1759,9 @@ const PASSES = {
   nagoya: { name: "나고야 지하철 1일권", cities: ["나고야"], op: "名古屋市交通局" },
   jrPass: { name: "JR 패스 (일본 전국 JR)", cities: [], op: "旅客鉄道|JR" },
 };
-const passesFor = t => { if (t.dest !== "일본") return [];
-  const known = Object.values(PASSES).some(p => p.cities.includes(t.city));   // 목록에 없는 도시면 전부 보여 줌
-  return Object.entries(PASSES).filter(([, p]) => !known || !p.cities.length || p.cities.includes(t.city)); };
+const passesFor = t => { const cs = placesOf(t).filter(p => p.dest === "일본").map(p => p.city); if (!cs.length) return [];
+  const has = p => p.cities.some(c => cs.includes(c)), known = Object.values(PASSES).some(has);   // 목록에 없는 도시면 전부 보여 줌
+  return Object.entries(PASSES).filter(([, p]) => !known || !p.cities.length || has(p)); };
 async function passStations(c, radius, pass) {
   const dLat = radius / 111000, dLng = radius / (111000 * Math.cos(c.lat * Math.PI / 180));
   const B = [c.lat - dLat, c.lng - dLng, c.lat + dLat, c.lng + dLng].map(v => v.toFixed(4)).join(",");
