@@ -1255,7 +1255,7 @@ function viewPrep(t) {
   $("#chk-add").onsubmit = e => { e.preventDefault(); const v = $("#chk-text").value.trim(); if (!v) return; t.checklist.push({ text: v, done: false }); save(); viewPrep(t); $("#chk-text").focus(); };
   alignLines();
   app.oninput = e => { const d = e.target.dataset; if ("time" in d) timeMask(e.target); if (d.k) { const o = t[d.k][d.i]; o[d.f] = e.target.type === "checkbox" ? e.target.checked : e.target.value;
-    if (d.k === "hotels" && (d.f === "name" || d.f === "address")) { o.lat = ""; o.lng = ""; }
+    if (d.k === "hotels" && d.f === "address") { o.lat = ""; o.lng = ""; }   // 숙소명만 한글로 고쳐도 고른 위치는 그대로
     if (["flights", "trains", "buses"].includes(d.k) && (d.f === "from" || d.f === "to")) { o[d.f + "Lat"] = ""; o[d.f + "Lng"] = ""; }
     if (d.f === "inDate" || d.f === "outDate") { const ps = e.target.parentElement.querySelectorAll("input"); ps.forEach(x => x.classList.toggle("bad", !!(o.inDate && o.outDate && o.outDate < o.inDate))); }
     save(); } };
@@ -1409,8 +1409,8 @@ function autoWanted(t) {
   (t.hotels || []).forEach(h => {
     if (!h.name || !h.name.trim()) return;
     const id = ["h", h.name, h.inDate, h.outDate, h.checkIn, h.checkOut].join("|"), at = h.lat !== "" && h.lat != null ? { lat: +h.lat, lng: +h.lng } : null;
-    const off = v => v ? Math.round((parseISO(v) - parseISO(t.start)) / 864e5) : NaN, a = off(h.inDate), z = h.outDate ? off(h.outDate) : a + 1;
-    const put = (d, role, time, note, end) => { if (t.days[d]) out.push({ d, key: id + "|" + role + d, src: h, end, at, stop: { time, name: h.name.trim(), mode: "", note } }); };
+    const off = v => v ? Math.round((parseISO(v) - parseISO(t.start)) / 864e5) : NaN, a = off(h.inDate), z = h.outDate && off(h.outDate) > a ? off(h.outDate) : a + 1;   // 나가는 날이 없거나 같은 날이면 1박으로
+    const put = (d, role, time, note, end) => { if (t.days[d]) out.push({ d, key: id + "|" + role + d, src: h, addr: (h.address || "").trim(), end, at, stop: { time, name: h.name.trim(), mode: "", note } }); };
     for (let d = a; d <= z && isFinite(a); d++) {     // 체크한 것만: 🌅 아침에 숙소에서 출발 / 🌙 저녁에 숙소로 도착
       if (d > a) put(d, "out", d === z ? h.checkOut || ":" : ":", d === z ? "🏨 체크아웃" : "🏨 숙소에서 출발", false);
       if (d < z) put(d, "in", d === a ? h.checkIn || ":" : ":", d === a ? "🏨 체크인" : "🏨 숙소로 돌아옴", true);
@@ -1430,7 +1430,10 @@ function autoSync(t) {                     // 바뀐 게 있으면 true
       const d = t.days[w.d];
       if (!d || d.stops.some(s => s.auto === w.key) || (d.skip || []).includes(w.key)) continue;
       let at = w.at;
-      if (!at) try { let r = await geocode(w.stop.name); if (!r.length) r = await geocode(w.stop.name + " " + placeQuery(t)); if (r[0]) at = { lat: +r[0].lat, lng: +r[0].lon }; } catch (e) {}
+      if (!at) try { let r = await geocode(w.stop.name); if (!r.length) r = await geocode(w.stop.name + " " + placeQuery(t));
+        if (!r.length && w.addr) r = await geocode(w.addr);                                                      // 숙소명으로 못 찾으면 주소로
+        if (!r.length && (w.addr || "").includes(",")) r = await geocode(w.addr.split(",").slice(1).join(",").trim());   // 주소 앞부분(건물·동) 빼고 한 번 더
+        if (r[0]) at = { lat: +r[0].lat, lng: +r[0].lon }; } catch (e) {}
       if (!at || d.stops.some(s => s.auto === w.key)) continue;     // 못 찾으면 다음에 다시 찾아봄
       if (!w.at) {                                                   // 찾은 위치를 준비 칸에 적어 둠 → 다음부터·일행 기기도 바로
         if (w.side) { w.src[w.side + "Lat"] = String(at.lat); w.src[w.side + "Lng"] = String(at.lng); w.key = w.base + w.src[w.side + "Lat"]; }
