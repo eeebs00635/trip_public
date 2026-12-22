@@ -2054,14 +2054,17 @@ function viewBudget(t, q) {
       if (CATS[r.category]) app.querySelector(`[name=cat][value="${r.category}"]`).checked = true;
       const i = /^\d{4}-\d\d-\d\d$/.test(r.date || "") ? Math.round((parseISO(r.date) - parseISO(t.start)) / 864e5) : -1;
       if (t.days[i]) $("#day").value = t.days[i].label;
-      $("#r-time").value = goodTime(r.time) ? r.time : ""; showPlanRow(!editId && goodTime(r.time) && !!t.days[i]);
+      $("#r-time").value = goodTime(r.time) ? r.time : ""; showPlanRow(!editId && goodTime(r.time) && !!t.days[i] && !inPlan(t.days[i].label, $("#place").value));   // 일정에 없을 때만
       $("#msg").textContent = "🤖 영수증을 읽었어요. 맞는지 확인하고 [💾 저장]을 눌러 주세요.";
     } catch (e) { $("#msg").textContent = "⚠️ 영수증을 읽지 못했어요: " + e.message; }
     finally { clearInterval(tick); }
   };
-  function receiptToPlan(data) {                      // 영수증 시간이 있으면 그날 일정에도 시간 순서대로 넣음
+  const norm = v => String(v || "").toLowerCase().replace(/[\s·.,()\-]/g, "");
+  const inPlan = (dayLabel, place) => { const d = t.days.find(x => x.label === dayLabel), p = norm(place);   // 그날 일정에 같은(비슷한) 장소가 이미 있나
+    return !!d && !!p && d.stops.some(s => { const n = norm(s.name); return n && (n.includes(p) || p.includes(n)); }); };
+  function receiptToPlan(data) {                      // 영수증 시간이 있으면 그날 일정에도 시간 순서대로 넣음 (이미 있으면 안 넣음)
     const d = t.days.find(x => x.label === data.day), time = $("#r-time").value;
-    if (app.querySelector(".rplan").hidden || !$("#to-plan").checked || !d || !goodTime(time) || !data.place) return;
+    if (app.querySelector(".rplan").hidden || !$("#to-plan").checked || !d || !goodTime(time) || !data.place || inPlan(data.day, data.place)) return;
     const stop = { time, name: data.place, mode: "", note: `🧾 ${CATS[data.cat] || ""} ${data.cur} ${data.amount.toLocaleString()}` };
     const i = d.stops.findIndex(x => goodTime(x.time) && x.time > time); d.stops.splice(i < 0 ? d.stops.length : i, 0, stop);
     (async () => { let g = await geocode(data.place + " " + placeQuery(t)).catch(() => []); if (!g.length) g = await geocode(data.place).catch(() => []);   // 위치는 뒤에서 찾아 지도에 표시
