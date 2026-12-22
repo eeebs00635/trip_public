@@ -1876,6 +1876,7 @@ const PAYER_COLORS = ["#6f7fd6", "#f2a65a", "#9bcf7f", "#e88fb0", "#7cc6ea", "#c
 const won = n => (n < -0.5 ? "-" : "") + Math.round(Math.abs(n)).toLocaleString("ko-KR") + "원";
 
 function viewBudget(t, q) {
+  if (!viewBudget.shared) { viewBudget.shared = true; shareOldReceipts(t).catch(() => {}); }   // 접속마다 한 번
   document.body.classList.add("tp52");
   const B = t.budget;
   for (const [c, r] of Object.entries(DEFAULT_RATES)) if (!(c in B.rates)) B.rates[c] = r;
@@ -1906,7 +1907,7 @@ function viewBudget(t, q) {
         <input id="amount" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0"></div>
       <label>결제 수단</label><div class="chips"><label><input type="radio" name="method" value="카드" checked>💳 카드</label><label><input type="radio" name="method" value="현금">💵 현금</label></div>
       <label>결제자</label><div><div class="payck" id="payer"></div><button type="button" class="small" id="add-payer" style="margin-top:6px">＋ 결제자 추가</button></div>
-      <label>첨부파일</label><div><input id="files" type="file" multiple accept="image/*,application/pdf"><div class="hint">🔒 영수증은 이 기기에만 보관돼요. 사진은 자동으로 줄여서 저장해요.<br>🤖 영수증 사진을 고르면 장소·금액·날짜를 자동으로 채워요.</div></div>
+      <label>첨부파일</label><div><input id="files" type="file" multiple accept="image/*,application/pdf"><div class="hint">👥 영수증은 일행도 볼 수 있어요. 사진은 자동으로 줄여서 저장해요.<br>🤖 영수증 사진을 고르면 장소·금액·날짜를 자동으로 채워요.</div></div>
       <label class="rplan" hidden>일정</label><div class="rplan" hidden><label class="inline-ck"><input type="checkbox" id="to-plan" checked> 📅 일정에도 추가</label> <input id="r-time" type="time" style="width:auto"></div>
       <label>메모</label><input id="memo" placeholder="예: 저녁 2인">
       <span></span><div><div class="btn3"><button class="main" type="submit" id="save">💾 저장</button><button type="button" class="danger" id="del-item" hidden>🗑 삭제</button><button type="button" id="close-add">✖ 닫기</button></div><div class="msg" id="msg"></div></div>
@@ -1942,7 +1943,7 @@ function viewBudget(t, q) {
       h += list.map(it => `<div class="item"><span class="cat">${CATS[it.cat] || "📌"}</span>
         <span class="what"><b>${esc(it.place || it.cat)}</b><small>${esc(it.cat)} · ${esc(it.method)} · ${esc(it.payer)}${it.memo ? " · " + esc(it.memo) : ""}</small></span>
         <span class="amt">${it.cur === showCur ? money(it.amount, it.cur) : shown(toBase(it))}</span>
-        ${it.files && it.files.length ? `<span class="files">${it.files.map((f, k) => `<a href="#" class="receipt" data-id="${it.id}" data-k="${k}">🔒 ${esc(f.name)}</a>`).join("")}</span>` : ""}
+        ${it.files && it.files.length ? `<span class="files">${it.files.map((f, k) => `<a href="#" class="receipt" data-id="${it.id}" data-k="${k}">${f.shared ? "🧾" : "🔒"} ${esc(f.name)}</a>`).join("")}</span>` : ""}
         <button class="small edit" data-id="${it.id}">✏️ 수정</button></div>`).join("");
     });
     $("#list").innerHTML = h;
@@ -2042,7 +2043,8 @@ function viewBudget(t, q) {
         const blob = await shrink(f);
         if (blob.size > 10 * 1024 * 1024) throw new Error(`"${f.name}" 파일이 10MB보다 커요.`);
         const key = uid(); await files.put(key, blob);
-        saved.push({ key, name: f.name, type: blob.type || f.type });
+        const one = { key, name: f.name, type: blob.type || f.type };
+        await shareReceipt(t, one, blob).catch(() => {}); saved.push(one);   // 일행도 볼 수 있게 올림 (안 되면 이 기기에만)
       }
       const day = $("#day").value, data = { day, date: dayDate(day), place: $("#place").value.trim(), cat: app.querySelector("[name=cat]:checked").value,
         cur: $("#cur").value, amount, method: app.querySelector("[name=method]:checked").value, payer: getPayer(), memo: $("#memo").value.trim() };
@@ -2062,12 +2064,12 @@ function viewBudget(t, q) {
   $("#showcur").onchange = e => { showCur = e.target.value; localStorage.setItem(SHOW_KEY, showCur); render(); };
   $("#list").onclick = async e => {
     const r = e.target.closest(".receipt");
-    if (r) { e.preventDefault(); const it = B.items.find(x => x.id === r.dataset.id); return showViewer(it.files[r.dataset.k]); }
+    if (r) { e.preventDefault(); const it = B.items.find(x => x.id === r.dataset.id); return showViewer(it.files[r.dataset.k], t); }
     const ed = e.target.closest(".edit"); if (ed) openEdit(B.items.find(x => x.id === ed.dataset.id));
   };
   $("#del-item").onclick = async () => {              // 수정 중인 기록 삭제
     const it = B.items.find(x => x.id === editId); if (!it || !confirm("이 기록을 삭제할까요? (첨부한 영수증도 함께 지워져요)")) return;
-    for (const f of it.files || []) await files.del(f.key).catch(() => {});
+    for (const f of it.files || []) { await files.del(f.key).catch(() => {}); if (f.shared && t.share) db(`trips/${t.share}/receipts/${f.key}`, "DELETE").catch(() => {}); }
     B.items = B.items.filter(x => x.id !== it.id); save(); openAdd(false); render();
   };
   $("#settle-btn").onclick = () => { const b = $("#settle"); b.hidden = !b.hidden; if (!b.hidden) settleUI(); };   // 한 번 더 누르면 닫힘
@@ -2086,11 +2088,29 @@ function viewBudget(t, q) {
 
 /* 🔒 영수증 미리보기 */
 let viewerUrl = "";
-async function showViewer(f) {
+// 영수증 사진 공유: 줄인 사진을 여행 데이터(trips/<코드>/receipts/<key>)에 올려 일행도 봄
+const toDataURL = blob => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(blob); });
+async function shareReceipt(t, f, blob) {
+  if (!t.share || f.shared) return false;
+  const data = await toDataURL(blob); if (data.length > 1.5e6) return false;   // ponytail: 1.5MB 넘는 파일(큰 PDF)은 이 기기에만
+  await db(`trips/${t.share}/receipts/${f.key}`, "PUT", { name: f.name, type: f.type || blob.type, data }); f.shared = true; return true;
+}
+async function shareOldReceipts(t) {                 // 예전에 이 기기에만 저장한 영수증도 올림
+  let n = 0;
+  for (const it of t.budget.items) for (const f of it.files || []) {
+    if (f.shared) continue; const blob = await files.get(f.key).catch(() => null);
+    if (blob && await shareReceipt(t, f, blob).catch(() => false)) n++;
+  }
+  if (n) save();
+}
+async function showViewer(f, t) {
   const v = document.getElementById("viewer"), body = document.getElementById("viewer-body");
   v.hidden = false; document.getElementById("viewer-name").textContent = f.name; body.textContent = "불러오는 중…";
-  const blob = await files.get(f.key).catch(() => null);
-  if (!blob) { body.textContent = "⚠️ 이 기기에는 영수증 파일이 없어요. (다른 일행이 올린 영수증은 그 사람 기기에만 있어요)"; return; }
+  let blob = await files.get(f.key).catch(() => null);
+  if (!blob && t && t.share) try {                  // 일행이 올린 영수증 → 받아서 이 기기에도 저장
+    const r = await db(`trips/${t.share}/receipts/${f.key}`); if (r && r.data) { blob = await (await fetch(r.data)).blob(); files.put(f.key, blob).catch(() => {}); }
+  } catch (e) {}
+  if (!blob) { body.textContent = "⚠️ 영수증 파일을 불러오지 못했어요. 올린 사람이 앱을 한 번 열면 일행에게도 보여요."; return; }
   if (viewerUrl) URL.revokeObjectURL(viewerUrl);
   viewerUrl = URL.createObjectURL(blob);
   body.innerHTML = /pdf/i.test(f.type || "") || /\.pdf$/i.test(f.name) ? `<iframe src="${viewerUrl}" title="${esc(f.name)}"></iframe>` : `<img src="${viewerUrl}" alt="${esc(f.name)}">`;
