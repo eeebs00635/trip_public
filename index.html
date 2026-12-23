@@ -2318,6 +2318,19 @@ document.getElementById("viewer-close").onclick = () => { document.getElementByI
 
 loadTrips();
 route();
+/* 🔄 새 버전 자동 적용: GitHub Pages가 페이지를 10분 동안 저장해 둬서, 고친 뒤에도 예전 화면이 열리던 문제
+   - 열 때와 다시 볼 때(앱으로 돌아올 때) 서버의 최신 파일과 비교해서 바뀌었으면 한 번 새로고침 (입력 중이면 기다림) */
+async function checkUpdate() {
+  try {
+    const now = await fetch(location.pathname, { cache: "force-cache" }), fresh = await fetch(location.pathname, { cache: "reload" });
+    const a = now.headers.get("last-modified"), b = fresh.headers.get("last-modified");
+    if (!a || !b || a === b || sessionStorage.getItem("updated:" + b)) return;
+    if (document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) return;   // 입력 중엔 새로고침 안 함
+    sessionStorage.setItem("updated:" + b, "1"); location.reload();
+  } catch (e) {}
+}
+checkUpdate();
+document.addEventListener("visibilitychange", () => { if (!document.hidden) checkUpdate(); });
 </script>
 </body>
 </html>
