@@ -313,6 +313,11 @@
   .modeck label { display:inline-flex; align-items:center; gap:2px; font-weight:700; color:var(--pen-d); white-space:nowrap; }
   .modeck input { width:18px; height:18px; margin:0; flex:none; }
   [data-sw], #list li[data-k] { -webkit-touch-callout:none; -webkit-user-select:none; user-select:none; }   /* 꾸욱 누를 때 글자 선택·메뉴 안 뜨게 */
+  .rec .rec-h { font-weight:700; color:var(--pen-d); margin:2px 0 6px; }
+  .ckgrid { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:6px 8px; margin-bottom:6px; } .ckgrid.one { grid-template-columns:1fr; }
+  .ckgrid label { display:flex; align-items:center; gap:4px; font-size:.92em; font-weight:700; color:var(--pen-d); }
+  .ckgrid input { width:18px; height:18px; margin:0; flex:none; }
+  .rec .hint { margin:4px 0 12px; }
   .pchips { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; } .pchips:empty { display:none; }
   .pchip { display:inline-flex; align-items:center; gap:4px; padding:2px 4px 2px 10px; border:2px solid var(--pen); border-radius:999px; font-weight:700; color:var(--pen-d); background:#fff; }
   .pchip button { border:0; background:none; padding:0 6px; min-height:0; color:var(--pen-d); font-size:1em; }
@@ -1559,10 +1564,14 @@ function viewPlan(t, q) {
     <div class="btn3 ctl"><button class="main" id="recommend">✨ 일정 추천</button><button class="main" id="add-stop">➕ 일정 추가</button><button class="dark" id="edit">✏️ 일정 편집</button></div>
   </div>
   <section class="card" style="margin-bottom:0">
-    <div class="box" id="rec-box" hidden style="margin:8px 0"><label class="ef"><span>💭 취향</span><input id="rec-taste" maxlength="80" placeholder="예: 쇼핑·카페 위주, 많이 안 걷게"></label>
-      ${passesFor(t).length ? `<label class="ef"><span>🎫 교통패스</span><select id="rec-pass"><option value="">패스 없이 (전체 볼거리)</option>${passesFor(t).map(([k, p]) => `<option value="${k}">${esc(p.name)}</option>`).join("")}</select></label>
-      <div class="msg">패스를 고르면 그 패스로 탈 수 있는 역에서 걸어갈 만한(800m 안) 곳만 추천해요.</div>` : ""}
-      <div class="msg">🤖 지도에 실제로 있는 곳 중에서 AI가 취향에 맞게 골라 순서·시간을 짜요.</div>
+    <div class="box rec" id="rec-box" hidden style="margin:8px 0">
+      <div class="rec-h">💭 취향</div>
+      <div class="ckgrid" id="rec-taste">${TASTES.map(x => `<label><input type="checkbox" value="${x}">${x}</label>`).join("")}</div>
+      <input id="rec-taste-own" maxlength="60" placeholder="직접 적기 (예: 라멘 맛집, 온천)">
+      <div class="hint">🤖 AI가 취향에 맞게 추천</div>
+      ${passesFor(t).length ? `<div class="rec-h">🎫 교통패스</div>
+      <div class="ckgrid one" id="rec-pass">${passesFor(t).map(([k, p]) => `<label><input type="checkbox" value="${k}">${esc(p.name)}</label>`).join("")}</div>
+      <div class="hint">🚉 패스를 고르면 역에서 800m 이내로 추천</div>` : ""}
       <div class="btn3"><button class="main" type="button" id="rec-go">✨ 추천 시작</button><button type="button" data-close="rec-box">✖ 닫기</button></div></div>
     <form class="box f" id="stop-form" hidden>
       <label>날짜</label><select id="sf-day">${t.days.map((d, i) => `<option value="${i}">${esc(d.label)} · ${esc(d.date)}</option>`).join("")}</select>
@@ -1634,10 +1643,14 @@ function viewPlan(t, q) {
   $("#tabs").onclick = e => { const b = e.target.closest("[data-v]"); if (!b) return; st.view = +b.dataset.v; tabs(); draw(); };
   $("#recommend").onclick = () => {                  // 취향(·일본이면 교통패스) 고르고 추천
     const b = $("#rec-box"); b.hidden = !b.hidden; if (!b.hidden) b.scrollIntoView({ behavior: "smooth", block: "center" });
-    if ($("#rec-pass")) $("#rec-pass").value = localStorage.getItem("travel-note:pass:" + t.id) || "";
-    $("#rec-taste").value = localStorage.getItem("travel-note:taste:" + t.id) || ""; };
+    const on = (box, v) => box && box.querySelectorAll("input").forEach(x => x.checked = v.split(",").includes(x.value));   // 지난번 고른 것 기억
+    on($("#rec-pass"), localStorage.getItem("travel-note:pass:" + t.id) || "");
+    const tv = (localStorage.getItem("travel-note:taste:" + t.id) || "").split(", ");
+    on($("#rec-taste"), tv.join(",")); $("#rec-taste-own").value = tv.filter(x => x && !TASTES.includes(x)).join(", "); };
   $("[data-close=rec-box]").onclick = () => { $("#rec-box").hidden = true; };
-  $("#rec-go").onclick = async () => { const k = $("#rec-pass") ? $("#rec-pass").value : "", taste = $("#rec-taste").value.trim();
+  $("#rec-go").onclick = async () => {
+    const picked = box => box ? [...box.querySelectorAll("input:checked")].map(x => x.value) : [];
+    const k = picked($("#rec-pass")).join(","), taste = [...picked($("#rec-taste")), $("#rec-taste-own").value.trim()].filter(Boolean).join(", ");
     localStorage.setItem("travel-note:pass:" + t.id, k); localStorage.setItem("travel-note:taste:" + t.id, taste);
     if (await recommendTrip(t, $("#recommend"), st.view, k, taste)) $("#rec-box").hidden = true; };
   $("#edit").onclick = () => { st.editing = true; $("#bar").hidden = false; draw(); $(".sheet").scrollIntoView({ behavior: "smooth" }); };
@@ -1895,6 +1908,7 @@ async function passStations(c, radius, pass) {
   return els;
 }
 const toMin = v => { const [h, m] = v.split(":").map(Number); return h * 60 + m; };
+const TASTES = ["맛집", "카페·디저트", "쇼핑", "유명 관광지", "자연·공원", "박물관·미술관", "야경", "사진 명소", "온천·휴식", "아이와 함께", "적게 걷기", "여유롭게", "알차게"];
 // 🤖 AI 일정 짜기: 실제 후보(지도) 중에서만 고르고 순서·시간·한 줄 메모 → Worker /plan-ai. 안 되면 null (거리로 짜는 방식으로)
 let aiPlanOff = false;
 async function aiPlan(t, place, tg, sights, taste, pass) {
@@ -1925,7 +1939,8 @@ async function recommendTrip(t, btn, only, passKey, taste = "") {      // only: 
   const label = btn.textContent; btn.disabled = true; btn.textContent = "🔎 찾는 중…";
   try {
     const have = new Set(t.days.flatMap(d => d.stops.map(s => s.name)));
-    const pass = PASSES[passKey];
+    const ps = String(passKey || "").split(",").map(k => PASSES[k]).filter(Boolean);   // 패스 여러 개: 어느 하나라도 되는 역
+    const pass = ps.length ? { name: ps.map(p => p.name).join(" + "), op: ps.map(p => p.op).join("|") } : null;
     let added = 0;
     for (const place of groups) {
     const tg = target.filter(x => dayPlace(t, t.days[x.i]) === place), need = tg.reduce((a, x) => a + x.slots.length, 0);
