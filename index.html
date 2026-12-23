@@ -1829,7 +1829,7 @@ async function prefetchFood(stops) {
 async function overpass(q, ms = 15000) {         // 오픈스트리트맵 서버 여러 곳에 동시에 묻고 가장 빠른 답을 씀
   const ctrls = FOOD_SERVERS.map(() => new AbortController());
   const ask = (url, i) => fetch(url, { method: "POST", signal: ctrls[i].signal, headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: "data=" + encodeURIComponent(q) })
-    .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(j => { if (!Array.isArray(j.elements)) throw new Error("bad"); return [j, i]; });
+    .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(j => { if (!Array.isArray(j.elements) || (!j.elements.length && /error|timed out|out of memory/i.test(j.remark || ""))) throw new Error("bad"); return [j, i]; });   // 시간 초과로 빈 답이면 실패로
   const timer = setTimeout(() => ctrls.forEach(c => c.abort()), ms);
   let j, win;
   try { [j, win] = await Promise.any(FOOD_SERVERS.map(ask)); } finally { clearTimeout(timer); }
@@ -1862,11 +1862,11 @@ async function findSights(c, radius) {             // 위키 자료가 있는(=�
     nwr["amenity"="marketplace"]["wikidata"]["name"];
   );out center tags;`;
   const ck = `sights:${c.lat.toFixed(2)},${c.lng.toFixed(2)},${radius}`;   // 같은 도시는 30일 동안 다시 묻지 않음 (서버가 느려서)
-  let els; try { const v = JSON.parse(localStorage.getItem(ck)); if (v && Date.now() - v.t < 30 * 864e5) els = v.els; } catch (e) {}
+  let els; try { const v = JSON.parse(localStorage.getItem(ck)); if (v && v.els.length && Date.now() - v.t < 30 * 864e5) els = v.els; } catch (e) {}   // 예전에 저장된 빈 답은 무시
   if (!els) {
     els = (await overpass(q, 60000)).map(e => ({ lat: e.lat ?? e.center?.lat, lon: e.lon ?? e.center?.lon,
       tags: Object.fromEntries(Object.entries(e.tags || {}).filter(([k]) => /^(name(:[a-z]{2,3})?|wikipedia|wikidata|tourism|historic|leisure|amenity|heritage)$/.test(k))) }));
-    try { localStorage.setItem(ck, JSON.stringify({ t: Date.now(), els })); } catch (e) {}
+    try { if (els.length) localStorage.setItem(ck, JSON.stringify({ t: Date.now(), els })); } catch (e) {}   // 빈 답은 저장 안 함 (다음에 다시 물어봄)
   }
   const seen = new Set();
   return els.map(e => {
@@ -1918,10 +1918,10 @@ async function passStations(c, radius, pass) {
   const dLat = radius / 111000, dLng = radius / (111000 * Math.cos(c.lat * Math.PI / 180));
   const B = [c.lat - dLat, c.lng - dLng, c.lat + dLat, c.lng + dLng].map(v => v.toFixed(4)).join(",");
   const ck = `stations:${c.lat.toFixed(2)},${c.lng.toFixed(2)},${radius},${pass.op}`;
-  try { const v = JSON.parse(localStorage.getItem(ck)); if (v && Date.now() - v.t < 30 * 864e5) return v.els; } catch (e) {}
-  const els = (await overpass(`[out:json][timeout:45][bbox:${B}];(nwr["railway"~"^(station|halt)$"]["operator"~"${pass.op}"];nwr["railway"~"^(station|halt)$"]["network"~"${pass.op}"];);out center;`, 60000))
-    .map(e => ({ lat: e.lat ?? e.center?.lat, lng: e.lon ?? e.center?.lon })).filter(e => e.lat != null);
-  try { localStorage.setItem(ck, JSON.stringify({ t: Date.now(), els })); } catch (e) {}
+  try { const v = JSON.parse(localStorage.getItem(ck)); if (v && v.els.length && Date.now() - v.t < 30 * 864e5) return v.els; } catch (e) {}
+  const els = (await overpass(`[out:json][timeout:60][bbox:${B}];(node["railway"~"^(station|halt)$"]["operator"~"${pass.op}"];node["railway"~"^(station|halt)$"]["network"~"${pass.op}"];node["public_transport"="station"]["operator"~"${pass.op}"];);out skel qt;`, 60000))   // 역은 점(node)만 → 가볍고 빠름
+    .map(e => ({ lat: e.lat, lng: e.lon })).filter(e => e.lat != null);
+  try { if (els.length) localStorage.setItem(ck, JSON.stringify({ t: Date.now(), els })); } catch (e) {}
   return els;
 }
 const toMin = v => { const [h, m] = v.split(":").map(Number); return h * 60 + m; };
@@ -1956,6 +1956,7 @@ async function recommendTrip(t, btn, only, passKey, taste = "") {      // only: 
   const label = btn.textContent; btn.disabled = true; btn.textContent = "🔎 찾는 중…";
   try {
     const have = new Set(t.days.flatMap(d => d.stops.map(s => s.name)));
+    let passNote = "";
     const ps = String(passKey || "").split(",").map(k => PASSES[k]).filter(Boolean);   // 패스 여러 개: 어느 하나라도 되는 역
     const pass = ps.length ? { name: ps.map(p => p.name).join(" + "), op: ps.map(p => p.op).join("|") } : null;
     let added = 0;
@@ -1963,10 +1964,18 @@ async function recommendTrip(t, btn, only, passKey, taste = "") {      // only: 
     const tg = target.filter(x => dayPlace(t, t.days[x.i]) === place), need = tg.reduce((a, x) => a + x.slots.length, 0);
     const center = await placeCenter(t, place);
     const pick = async r => { let xs = (await findSights(center, r)).filter(x => !have.has(x.name));
-      if (pass) { const sts = await passStations(center, r, pass); xs = xs.filter(x => sts.some(s => km(x, s) < 0.8)); }   // 패스 되는 역에서 800m 안
+      if (pass && xs.length) {                         // 패스 되는 역에서 800m 안 → 모자라면 1.5km 안까지
+        const sts = await passStations(center, r, pass).catch(() => []);
+        if (!sts.length) { passNote = "역 정보를 받지 못해 패스 없이 추천했어요"; return xs; }
+        const near = x => Math.min(...sts.map(s => km(x, s)));
+        const ys = xs.map(x => ({ x, d: near(x) })).sort((a, b) => a.d - b.d);
+        const in800 = ys.filter(y => y.d < 0.8);
+        xs = (in800.length >= need ? in800 : ys.slice(0, need)).map(y => y.x);   // 모자라면 역에서 가까운 순으로 채움
+        if (in800.length < need) passNote = "패스 역 800m 안이 부족해 역에서 가까운 순으로 채웠어요";
+      }
       return xs; };
     let sights = await pick(6000);
-    if (sights.length < need) sights = await pick(20000);   // 작은 도시는 넓혀서 다시
+    if (sights.length < need) { const more = await pick(20000); if (more.length > sights.length) sights = more; }   // 작은 도시는 넓혀서 다시
     btn.textContent = "🤖 AI가 짜는 중…";
     const ai = await aiPlan(t, place, tg, sights, taste, pass).catch(() => null);
     const picked = new Set((ai || []).flat().map(x => x.name)), rest = planDays(sights.filter(x => !picked.has(x.name)), tg.map(x => x.slots.length));
@@ -1983,7 +1992,7 @@ async function recommendTrip(t, btn, only, passKey, taste = "") {      // only: 
     }
     if (!added) throw new Error(pass ? `${pass.name}로 갈 수 있는 볼거리를 찾지 못했어요. 다른 패스를 골라 보세요.` : "주변에서 추천할 볼거리를 찾지 못했어요");
     save(); viewPlan.redraw && viewPlan.redraw();
-    alert(`추천 장소 ${added}곳을 넣었어요. 이동수단·시간은 대략으로 넣었으니 [일정 편집]에서 맞게 고쳐 주세요.`); return true;
+    alert(`추천 장소 ${added}곳을 넣었어요.${passNote ? "\n(" + passNote + ")" : ""} 이동수단·시간은 대략으로 넣었으니 [일정 편집]에서 맞게 고쳐 주세요.`); return true;
   } catch (e) {
     alert("추천 일정을 만들지 못했어요. " + (e.message === "All promises were rejected" || e.name === "AggregateError" ? "지도 서버가 바빠요. 잠시 뒤 다시 눌러 주세요." : e.message));
   } finally { btn.disabled = false; btn.textContent = label; }
