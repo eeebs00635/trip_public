@@ -1664,7 +1664,7 @@ function viewPlan(t, q) {
     days.forEach(d => {
       const pl = placesOf(t), di = t.days.indexOf(d);
       html += `<div class="day-h"><b>${esc(d.label)}</b><span>${esc(d.date)}</span>${pl.length > 1 ? `<select class="dplace" data-di="${di}" aria-label="이날 머무는 도시">${pl.map(p =>
-        `<option value="${esc(placeKey(p))}" ${p === dayPlace(t, d) ? "selected" : ""}>📍 ${esc(p.city || p.dest)}</option>`).join("")}</select>` : ""}</div><ol>`;
+        `<option value="${esc(placeKey(p))}" ${placeKey(p) === placeKey(dayPlace(t, d)) ? "selected" : ""}>📍 ${esc(p.city || p.dest)}</option>`).join("")}</select>` : ""}</div><ol>`;
       const stops = d.stops.filter(okStop);
       stops.forEach((s, i) => {
         num++;
@@ -1997,7 +1997,7 @@ async function recommendTrip(t, btn, only, passKey, taste = "") {      // only: 
   const target = (only >= 0 ? [only] : t.days.map((_, i) => i)).map(i => ({ i, slots: slotsFor(i) })).filter(x => x.slots.length);
   if (!target.length) return alert(only >= 0 ? "이날은 빈 시간이 없어요." : "모든 날에 빈 시간이 없어요.");
   const n = target.reduce((a, x) => a + x.slots.length, 0);
-  const groups = [...new Set(target.map(x => dayPlace(t, t.days[x.i])))];   // Day별 도시마다 따로 찾음
+  const groups = [...new Map(target.map(x => { const p = dayPlace(t, t.days[x.i]); return [placeKey(p), p]; })).values()];   // Day별 도시마다 따로 찾음 (같은 도시는 이름으로 묶음 — 예전 여행은 매번 새 객체라 하나도 안 묶였음)
   if (!confirm(`${groups.map(p => p.city || p.dest).join("·")} 주변 볼거리로 ${only >= 0 ? t.days[only].label + "의" : target.length + "일의"} 빈 시간 ${n}곳을 채울까요?\n(이미 있는 일정은 그대로 두고, 넣은 뒤 [일정 편집]에서 고칠 수 있어요)`)) return;
   const label = btn.textContent; btn.disabled = true; btn.textContent = "🔎 찾는 중…";
   try {
@@ -2007,7 +2007,7 @@ async function recommendTrip(t, btn, only, passKey, taste = "") {      // only: 
     const pass = ps.length ? { name: ps.map(p => p.name).join(" + "), op: ps.map(p => p.op).join("|") } : null;
     let added = 0;
     for (const place of groups) {
-    const tg = target.filter(x => dayPlace(t, t.days[x.i]) === place), need = tg.reduce((a, x) => a + x.slots.length, 0);
+    const tg = target.filter(x => placeKey(dayPlace(t, t.days[x.i])) === placeKey(place)), need = tg.reduce((a, x) => a + x.slots.length, 0);
     const center = await placeCenter(t, place);
     const pick = async r => { let xs = (await findSights(center, r)).filter(x => !have.has(x.name));
       if (pass && xs.length) {                         // 패스 되는 역에서 800m 안 → 모자라면 1.5km 안까지
