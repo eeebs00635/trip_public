@@ -1845,7 +1845,7 @@ const CUISINE = { spanish: "스페인", tapas: "타파스", portuguese: "포르�
   sushi: "스시", ramen: "라멘", chinese: "중식", korean: "한식", vietnamese: "베트남", thai: "태국", coffee_shop: "커피", ice_cream: "아이스크림", regional: "현지식",
   international: "다국적", steak_house: "스테이크", vegetarian: "채식", sandwich: "샌드위치", bakery: "베이커리", cake: "케이크", chicken: "치킨", french: "프랑스", indian: "인도", mexican: "멕시칸" };
 // 오픈스트리트맵 검색 서버 (2026-12 확인: kumi·private.coffee는 고장, 독일 서버는 자주 붐빔 → 러시아 mail.ru 서버를 같이 씀)
-const FOOD_SERVERS = ["https://maps.mail.ru/osm/tools/overpass/api/interpreter", "https://overpass-api.de/api/interpreter"];
+const FOOD_SERVERS = ["https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter", "https://maps.mail.ru/osm/tools/overpass/api/interpreter"];
 const foodCache = {}, foodInflight = {};
 const foodKey = s => (+s.lat).toFixed(5) + "," + (+s.lng).toFixed(5);
 function foodSaved(key) {
@@ -1866,13 +1866,19 @@ async function prefetchFood(stops) {
   const run = ++prefetchRun;
   for (const s of stops) { if (run !== prefetchRun) return; if (foodSaved(foodKey(s))) continue; try { await getFood(s); } catch (e) {} }
 }
-async function overpass(q, ms = 15000) {         // 오픈스트리트맵 서버 여러 곳에 동시에 묻고 가장 빠른 답을 씀
+async function overpass(q, ms = 15000) {         // 오픈스트리트맵 서버 여러 곳에 동시에 묻고, 내용이 있는 답 중 가장 빠른 것을 씀
   const ctrls = FOOD_SERVERS.map(() => new AbortController());
+  let emptyOk = false;                                // 빈 답은 이기지 못하게 (자료가 빠진 서버가 먼저 빈 답을 주면 '못 찾았어요'가 됐음)
   const ask = (url, i) => fetch(url, { method: "POST", signal: ctrls[i].signal, headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: "data=" + encodeURIComponent(q) })
-    .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(j => { if (!Array.isArray(j.elements) || (!j.elements.length && /error|timed out|out of memory/i.test(j.remark || ""))) throw new Error("bad"); return [j, i]; });   // 시간 초과로 빈 답이면 실패로
+    .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(j => {
+      if (!Array.isArray(j.elements) || (!j.elements.length && /error|timed out|out of memory/i.test(j.remark || ""))) throw new Error("bad");   // 시간 초과로 빈 답이면 실패로
+      if (!j.elements.length) { emptyOk = true; throw new Error("empty"); }
+      return [j, i]; });
   const timer = setTimeout(() => ctrls.forEach(c => c.abort()), ms);
   let j, win;
-  try { [j, win] = await Promise.any(FOOD_SERVERS.map(ask)); } finally { clearTimeout(timer); }
+  try { [j, win] = await Promise.any(FOOD_SERVERS.map(ask)); }
+  catch (e) { if (emptyOk) return []; throw e; }      // 모든 서버가 정말로 '없음'이라고 하면 빈 목록
+  finally { clearTimeout(timer); }
   ctrls.forEach((c, i) => i !== win && c.abort());
   return j.elements;
 }
