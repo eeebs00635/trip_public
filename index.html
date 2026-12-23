@@ -317,7 +317,7 @@
   .ckgrid { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:6px 8px; margin-bottom:6px; } .ckgrid.one { grid-template-columns:1fr; }
   .ckgrid label { display:flex; align-items:center; gap:4px; font-size:.92em; font-weight:700; color:var(--pen-d); }
   .ckgrid input { width:18px; height:18px; margin:0; flex:none; }
-  .rec .hint { margin:4px 0 12px; } .rec textarea { width:100%; box-sizing:border-box; font:inherit; font-size:16px; padding:8px; border:2px solid var(--pen-l); border-radius:10px; }
+  .rec .hint { margin:4px 0 12px; }
   .pchips { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; } .pchips:empty { display:none; }
   .pchip { display:inline-flex; align-items:center; gap:4px; padding:2px 4px 2px 10px; border:2px solid var(--pen); border-radius:999px; font-weight:700; color:var(--pen-d); background:#fff; }
   .pchip button { border:0; background:none; padding:0 6px; min-height:0; color:var(--pen-d); font-size:1em; }
@@ -1621,11 +1621,7 @@ function viewPlan(t, q) {
       ${passesFor(t).length ? `<div class="rec-h">🎫 교통패스</div>
       <div class="ckgrid one" id="rec-pass">${passesFor(t).map(([k, p]) => `<label><input type="checkbox" value="${k}">${esc(p.name)}</label>`).join("")}</div>
       <div class="hint">🚉 패스를 고르면 역에서 800m 이내로 추천</div>` : ""}
-      <div class="btn3"><button class="main" type="button" id="rec-go">✨ 추천 시작</button><button type="button" data-close="rec-box">✖ 닫기</button></div>
-      <div class="rec-h" style="margin-top:14px">📋 다른 곳에서 본 일정 붙여넣기</div>
-      <textarea id="rec-paste" rows="4" maxlength="8000" placeholder="트립닷컴·아고다·블로그 등에서 본 일정을 복사해서 붙여 넣으세요"></textarea>
-      <div class="hint">🤖 AI가 Day별 장소·시간으로 정리해서 일정에 넣어요 (이미 있는 장소는 빼요)</div>
-      <button class="main" type="button" id="rec-paste-go" style="width:100%">📋 붙여 넣은 일정으로 만들기</button></div>
+      <div class="btn3"><button class="main" type="button" id="rec-go">✨ 추천 시작</button><button type="button" data-close="rec-box">✖ 닫기</button></div></div>
     <form class="box f" id="stop-form" hidden>
       <label>날짜</label><select id="sf-day">${t.days.map((d, i) => `<option value="${i}">${esc(d.label)} · ${esc(d.date)}</option>`).join("")}</select>
       <label>시간</label><input id="sf-time" type="time">
@@ -1709,7 +1705,6 @@ function viewPlan(t, q) {
     const tv = (localStorage.getItem("travel-note:taste:" + t.id) || "").split(", ");
     on($("#rec-taste"), tv.join(",")); $("#rec-taste-own").value = tv.filter(x => x && !TASTES.includes(x)).join(", "); };
   $("[data-close=rec-box]").onclick = () => { $("#rec-box").hidden = true; };
-  $("#rec-paste-go").onclick = async () => { if (await pasteToPlan(t, $("#rec-paste").value, $("#rec-paste-go"))) { $("#rec-paste").value = ""; $("#rec-box").hidden = true; draw(); } };
   $("#rec-go").onclick = async () => {
     const picked = box => box ? [...box.querySelectorAll("input:checked")].map(x => x.value) : [];
     const k = picked($("#rec-pass")).join(","), taste = [...picked($("#rec-taste")), $("#rec-taste-own").value.trim()].filter(Boolean).join(", ");
@@ -2014,40 +2009,6 @@ async function aiPlan(t, place, tg, sights, taste, pass) {
     return (d.items || []).filter(it => cands[it.id] && !used.has(it.id) && goodTime(it.time) && used.add(it.id)).slice(0, x.slots.length + 1)
       .sort((a, b) => a.time.localeCompare(b.time)).map(it => ({ ...cands[it.id], time: it.time, why: String(it.note || "").slice(0, 60) })); });
   return out.some(d => d.length) ? out : null;
-}
-// 📋 붙여 넣은 글(트립닷컴·아고다·블로그 일정) → Worker AI(/parse-itinerary)가 Day별 장소·시간으로 → 지도에서 찾아 일정에
-async function pasteToPlan(t, text, btn) {
-  text = String(text || "").trim(); if (text.length < 10) { alert("일정 글을 붙여 넣어 주세요."); return false; }
-  if (!auth) { alert("로그인이 필요해요."); return false; }
-  const label = btn.textContent; btn.disabled = true; btn.textContent = "🤖 일정 읽는 중…";
-  try {
-    const r = await fetch(AUTH_WORKER + "/parse-itinerary", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + await idToken() },
-      body: JSON.stringify({ text: text.slice(0, 8000), city: placeName(t), days: t.days.map(d => ({ label: d.label, date: d.date })) }) });
-    if (r.status === 404) throw new Error("Worker에 '붙여넣기' 기능이 아직 없어요. 새 Worker 코드를 배포해 주세요.");
-    const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || "서버 응답 " + r.status);
-    const items = (j.days || []).flatMap(d => { const day = t.days.find(x => x.label === d.label); return day ? (d.items || []).map(it => ({ day, ...it })) : []; }).filter(x => x.name);
-    if (!items.length) throw new Error("글에서 장소를 찾지 못했어요. 장소 이름이 들어간 일정 글인지 확인해 주세요.");
-    const norm = v => String(v || "").toLowerCase().replace(/[\s·.,()\-]/g, "");
-    let added = 0, k = 0; const miss = [], dup = [];
-    for (const it of items) {
-      btn.textContent = `📍 장소 찾는 중… ${++k}/${items.length}`;
-      if (it.day.stops.some(s => { const a = norm(s.name), b = norm(it.name); return a && b && (a.includes(b) || b.includes(a)); })) { dup.push(it.name); continue; }   // 이미 있는 장소
-      const pl = dayPlace(t, it.day), c = await placeCenter(t, pl).catch(() => null); if (c) geoNear = c;
-      let g = [];
-      for (const [q, strict] of [[it.search && it.search + " " + placeQuery(pl), true], [it.search, false], [it.name + " " + placeQuery(pl), true], [it.name, false]]) {
-        if (!q) continue;
-        g = (await geocode(q, strict).catch(() => [])).filter(x => !c || km(c, { lat: +x.lat, lng: +x.lon }) < 80);   // 그 도시 근처 결과만
-        if (g.length) break;
-      }
-      if (!g.length) { miss.push(it.name); continue; }
-      const st = { time: goodTime(it.time) ? it.time : "", name: it.name, lat: +g[0].lat, lng: +g[0].lon, mode: "", note: ["📋 붙여넣기", it.note].filter(Boolean).join(" · ") };
-      const at = st.time ? it.day.stops.findIndex(y => goodTime(y.time) && y.time > st.time) : -1; it.day.stops.splice(at < 0 ? it.day.stops.length : at, 0, st); added++;
-    }
-    save();
-    alert(`붙여 넣은 일정에서 ${added}곳을 넣었어요.` + (dup.length ? `\n이미 있어서 뺀 곳: ${dup.join(", ")}` : "") + (miss.length ? `\n지도에서 못 찾은 곳: ${miss.join(", ")} ([➕ 일정 추가]의 📍 찾기로 넣어 주세요)` : ""));
-    return added > 0 || !miss.length;
-  } catch (e) { alert("붙여 넣은 일정을 만들지 못했어요. " + e.message); return false; }
-  finally { btn.disabled = false; btn.textContent = label; }
 }
 async function recommendTrip(t, btn, only, passKey, taste = "") {      // only: 보고 있는 날만 (전체면 -1) — 일정이 있어도 빈 시간에만 넣음
   const last = t.days.length - 1;
