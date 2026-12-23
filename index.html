@@ -1082,6 +1082,7 @@ function viewHome() {
   <section class="card">
     <h2><span class="no">2</span> <span class="t">새 여행 만들기</span></h2>
     <button class="main" id="open-new">➕ 새 여행 만들기</button>
+    <button id="import">📥 백업 파일로 여행 만들기</button><input type="file" id="import-file" accept=".json,application/json" hidden>
     <div class="box" id="new" hidden>
       <form class="f" id="step1">
         <span class="tag" style="grid-column:1/-1">STEP 1 / 2 · 어디로, 언제 가세요?</span>
@@ -1104,6 +1105,21 @@ function viewHome() {
   </section>
 `;
   $("#logout").onclick = logout; fillMembers();
+  $("#import").onclick = () => $("#import-file").click();
+  $("#import-file").onchange = async e => {          // 📥 [백업 파일 내보내기]로 받은 파일(또는 옮겨 온 여행)로 새 여행 만들기
+    const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+    let j; try { j = JSON.parse(await f.text()); } catch (err) { return alert("여행 노트 백업 파일이 아니에요."); }
+    const src = j && j.app === "travel-note" && j.trip; if (!src || !src.start || !src.end) return alert("여행 노트 백업 파일이 아니에요.");
+    if (!confirm(`'${src.name}' (${src.start} ~ ${src.end}) 여행을 새로 만들까요?`)) return;
+    const t = newTrip({ name: src.name, dest: src.dest, city: src.city, places: src.places, start: src.start, end: src.end, withChecklist: false });
+    for (const k of ["center", "checklist", "flights", "trains", "buses", "hotels"]) if (src[k]) t[k] = src[k];
+    if (Array.isArray(src.days)) t.days = makeDays(t, src.days).map((d, i) => ({ ...d, ...(src.days[i] && src.days[i].skip ? { skip: src.days[i].skip } : {}) }));
+    if (src.budget) t.budget = { ...t.budget, ...src.budget };
+    if (j.skipAuto) autoWanted(t).forEach(w => { const d = t.days[w.d]; if (d) d.skip = [...new Set([...(d.skip || []), w.base || w.key])]; });   // 일정에 이미 직접 넣어 둔 항공·숙소는 자동으로 또 넣지 않음
+    for (const [key, url] of Object.entries(j.files || {})) try { await files.put(key, await (await fetch(url)).blob()); } catch (err) {}
+    try { await createOnServer(t); } catch (err) { return alert("여행을 계정에 저장하지 못했어요. 인터넷 연결을 확인해 주세요. (" + err.message + ")"); }
+    trips.push(t); saveLocal(); location.hash = `#/trip/${t.id}`;
+  };
   app.onclick = e => { const b = e.target.closest("[data-leave]"); if (!b) return; e.preventDefault(); e.stopPropagation(); leaveTrip(trips.find(x => x.id === b.dataset.leave)); };   // 카드 열기 대신 나가기
   $("#rename").onclick = () => {                  // 일행에게 보일 내 이름
     const n = (prompt("일행에게 보일 내 이름을 적어 주세요", myName()) || "").trim().slice(0, 20); if (!n) return;
@@ -1369,7 +1385,7 @@ function viewPrep(t) {
       const mineKeys = new Set(autoWanted(t).filter(w => w.src === cur()).map(w => w.base || w.key));   // 다시 저장하면 지웠던 자동 일정도 다시 넣음
       t.days.forEach(d => { if (d.skip) d.skip = d.skip.filter(k => ![...mineKeys].some(m => k.startsWith(m))); });
       await autoSync(t); await autoSync(t);           // 이미 돌던 반영이 있으면 끝난 뒤 최신 내용으로 한 번 더
-      const missing = autoWanted(t).filter(w => w.src === cur()).filter(w => { const d = t.days[w.d]; return d && !d.stops.some(s => s.auto === w.key) && !(d.skip || []).includes(w.key); });
+      const missing = autoWanted(t).filter(w => w.src === cur()).filter(w => { const d = t.days[w.d]; return d && !d.stops.some(s => s.auto === w.key) && !skipped(d, w); });
       if (missing.length) throw new Error(`📍 '${missing[0].stop.name}' 위치를 지도에서 못 찾았어요. [📍 찾기]로 장소를 골라 주세요.`);
       say(""); saveLocal(); if (sync.t === t) { clearTimeout(sync.timer); await pushNow(); }   // 일행에게도 바로
       viewPrep.editing = { ...viewPrep.editing, [id]: false }; viewPrep(t); setSync("✅ 저장했어요 · 일정에 반영됨");
@@ -1502,6 +1518,7 @@ const placeLabel = (v, kind) => { v = (v || "").trim(); if (!v) return ""; if (k
   if (kind === "f") return /^[A-Za-z]{3}$/.test(v) ? v.toUpperCase() + " 공항" : /공항|airport/i.test(v) ? v : v + " 공항";
   return /역$|station/i.test(v) ? v : v + "역"; };
 const spotAt = (f, k) => f[k + "Lat"] !== "" && f[k + "Lat"] != null ? { lat: +f[k + "Lat"], lng: +f[k + "Lng"] } : null;   // 📍 찾기로 고른 위치
+const skipped = (d, w) => (d.skip || []).some(k => k === w.key || (w.base && k === w.base));   // 지운 자동 일정 (항공·기차는 위치와 상관없이)
 function autoWanted(t) {
   const out = [], day = date => { const i = date ? Math.round((parseISO(date) - parseISO(t.start)) / 864e5) : -1; return t.days[i] ? i : -1; };
   const named = placeLabel;
@@ -1533,7 +1550,7 @@ function autoSync(t) {                     // 바뀐 게 있으면 true
       if (keep.length !== d.stops.length) { d.stops = keep; changed = true; } });
     for (const w of want) {
       const d = t.days[w.d];
-      if (!d || d.stops.some(s => s.auto === w.key) || (d.skip || []).includes(w.key)) continue;
+      if (!d || d.stops.some(s => s.auto === w.key) || skipped(d, w)) continue;
       let at = w.at;
       if (!at) try { let r = await geocode(w.stop.name); if (!r.length) r = await geocode(w.stop.name + " " + placeQuery(t), true);
         if (!r.length && w.addr) r = await geocode(w.addr);                                                      // 숙소명으로 못 찾으면 주소로
