@@ -1559,8 +1559,10 @@ function viewPlan(t, q) {
     <div class="btn3 ctl"><button class="main" id="recommend">✨ 일정 추천</button><button class="main" id="add-stop">➕ 일정 추가</button><button class="dark" id="edit">✏️ 일정 편집</button></div>
   </div>
   <section class="card" style="margin-bottom:0">
-    <div class="box" id="rec-box" hidden style="margin:8px 0"><label class="ef"><span>🎫 교통패스</span><select id="rec-pass"><option value="">패스 없이 (전체 볼거리)</option>${passesFor(t).map(([k, p]) => `<option value="${k}">${esc(p.name)}</option>`).join("")}</select></label>
-      <div class="msg">패스를 고르면 그 패스로 탈 수 있는 역에서 걸어갈 만한(800m 안) 곳만 추천해요.</div>
+    <div class="box" id="rec-box" hidden style="margin:8px 0"><label class="ef"><span>💭 취향</span><input id="rec-taste" maxlength="80" placeholder="예: 쇼핑·카페 위주, 많이 안 걷게"></label>
+      ${passesFor(t).length ? `<label class="ef"><span>🎫 교통패스</span><select id="rec-pass"><option value="">패스 없이 (전체 볼거리)</option>${passesFor(t).map(([k, p]) => `<option value="${k}">${esc(p.name)}</option>`).join("")}</select></label>
+      <div class="msg">패스를 고르면 그 패스로 탈 수 있는 역에서 걸어갈 만한(800m 안) 곳만 추천해요.</div>` : ""}
+      <div class="msg">🤖 지도에 실제로 있는 곳 중에서 AI가 취향에 맞게 골라 순서·시간을 짜요.</div>
       <div class="btn3"><button class="main" type="button" id="rec-go">✨ 추천 시작</button><button type="button" data-close="rec-box">✖ 닫기</button></div></div>
     <form class="box f" id="stop-form" hidden>
       <label>날짜</label><select id="sf-day">${t.days.map((d, i) => `<option value="${i}">${esc(d.label)} · ${esc(d.date)}</option>`).join("")}</select>
@@ -1630,11 +1632,14 @@ function viewPlan(t, q) {
       geocode(placeQuery(t)).then(r => { if (r[0]) { t.center = { lat: +r[0].lat, lng: +r[0].lon }; save(); if (map && !markers.length) map.setView([t.center.lat, t.center.lng], 11); } }).catch(() => {}); }
   }
   $("#tabs").onclick = e => { const b = e.target.closest("[data-v]"); if (!b) return; st.view = +b.dataset.v; tabs(); draw(); };
-  $("#recommend").onclick = e => { if (!passesFor(t).length) return recommendTrip(t, e.currentTarget, st.view);   // 일본이면 교통패스부터 고르기
-    const b = $("#rec-box"); b.hidden = !b.hidden; if (!b.hidden) b.scrollIntoView({ behavior: "smooth", block: "center" }); $("#rec-pass").value = localStorage.getItem("travel-note:pass:" + t.id) || ""; };
+  $("#recommend").onclick = () => {                  // 취향(·일본이면 교통패스) 고르고 추천
+    const b = $("#rec-box"); b.hidden = !b.hidden; if (!b.hidden) b.scrollIntoView({ behavior: "smooth", block: "center" });
+    if ($("#rec-pass")) $("#rec-pass").value = localStorage.getItem("travel-note:pass:" + t.id) || "";
+    $("#rec-taste").value = localStorage.getItem("travel-note:taste:" + t.id) || ""; };
   $("[data-close=rec-box]").onclick = () => { $("#rec-box").hidden = true; };
-  $("#rec-go").onclick = async () => { const k = $("#rec-pass").value; localStorage.setItem("travel-note:pass:" + t.id, k);
-    if (await recommendTrip(t, $("#recommend"), st.view, k)) $("#rec-box").hidden = true; };
+  $("#rec-go").onclick = async () => { const k = $("#rec-pass") ? $("#rec-pass").value : "", taste = $("#rec-taste").value.trim();
+    localStorage.setItem("travel-note:pass:" + t.id, k); localStorage.setItem("travel-note:taste:" + t.id, taste);
+    if (await recommendTrip(t, $("#recommend"), st.view, k, taste)) $("#rec-box").hidden = true; };
   $("#edit").onclick = () => { st.editing = true; $("#bar").hidden = false; draw(); $(".sheet").scrollIntoView({ behavior: "smooth" }); };
   $("#done").onclick = () => { st.editing = false; $("#bar").hidden = true; draw(); };
   function delStop(m) {                             // ⊖ 일정 지우기 (자동으로 넣은 항공·숙박은 다시 안 넣음)
@@ -1890,7 +1895,22 @@ async function passStations(c, radius, pass) {
   return els;
 }
 const toMin = v => { const [h, m] = v.split(":").map(Number); return h * 60 + m; };
-async function recommendTrip(t, btn, only, passKey) {      // only: 보고 있는 날만 (전체면 -1) — 일정이 있어도 빈 시간에만 넣음
+// 🤖 AI 일정 짜기: 실제 후보(지도) 중에서만 고르고 순서·시간·한 줄 메모 → Worker /plan-ai. 안 되면 null (거리로 짜는 방식으로)
+let aiPlanOff = false;
+async function aiPlan(t, place, tg, sights, taste, pass) {
+  if (aiPlanOff || !auth || !sights.length) return null;
+  const cands = sights.slice(0, 40), body = { city: placeName(place), taste, pass: pass ? pass.name : "",
+    days: tg.map(x => ({ label: t.days[x.i].label, date: t.days[x.i].date, slots: x.slots, stops: t.days[x.i].stops.filter(s => goodTime(s.time)).map(s => s.time + " " + s.name) })),
+    candidates: cands.map((x, id) => ({ id, name: x.name, kind: x.kind })) };
+  const r = await fetch(AUTH_WORKER + "/plan-ai", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + await idToken() }, body: JSON.stringify(body) }).catch(() => null);
+  if (!r || !r.ok) { aiPlanOff = r ? r.status !== 401 && r.status < 500 : false; return null; }
+  const j = await r.json().catch(() => ({})), used = new Set();
+  const out = tg.map(x => { const d = (j.days || []).find(y => y.label === t.days[x.i].label) || { items: [] };
+    return (d.items || []).filter(it => cands[it.id] && !used.has(it.id) && goodTime(it.time) && used.add(it.id)).slice(0, x.slots.length + 1)
+      .sort((a, b) => a.time.localeCompare(b.time)).map(it => ({ ...cands[it.id], time: it.time, why: String(it.note || "").slice(0, 60) })); });
+  return out.some(d => d.length) ? out : null;
+}
+async function recommendTrip(t, btn, only, passKey, taste = "") {      // only: 보고 있는 날만 (전체면 -1) — 일정이 있어도 빈 시간에만 넣음
   const last = t.days.length - 1;
   const slotsFor = i => {
     const base = t.days.length > 2 && i === 0 ? ["15:00", "17:00"] : t.days.length > 2 && i === last ? ["10:00", "12:00"] : ["10:00", "12:30", "15:00", "17:30"];
@@ -1915,12 +1935,15 @@ async function recommendTrip(t, btn, only, passKey) {      // only: 보고 있�
       return xs; };
     let sights = await pick(6000);
     if (sights.length < need) sights = await pick(20000);   // 작은 도시는 넓혀서 다시
-    sights.forEach(x => have.add(x.name));
-    planDays(sights, tg.map(x => x.slots.length)).forEach((route, k) => {
+    btn.textContent = "🤖 AI가 짜는 중…";
+    const ai = await aiPlan(t, place, tg, sights, taste, pass).catch(() => null);
+    const picked = new Set((ai || []).flat().map(x => x.name)), rest = planDays(sights.filter(x => !picked.has(x.name)), tg.map(x => x.slots.length));
+    tg.map((_, k) => ai && ai[k].length ? ai[k] : rest[k]).forEach((route, k) => {   // AI가 비워 둔 날은 거리로 짜서 채움
       const { i, slots } = tg[k], d = t.days[i];
       route.forEach((x, j) => {
-        const prev = route[j - 1], st = { time: slots[j], name: x.name, lat: +x.lat, lng: +x.lng,
-          mode: prev ? (km(prev, x) < 1.5 ? "walk" : pass ? "subway" : "bus") : "", note: `✨ 추천 · ${x.kind}${pass ? " · 🎫 " + pass.name : ""}` };
+        have.add(x.name);
+        const prev = route[j - 1], st = { time: x.time || slots[j], name: x.name, lat: +x.lat, lng: +x.lng,
+          mode: prev ? (km(prev, x) < 1.5 ? "walk" : pass ? "subway" : "bus") : "", note: `✨ 추천 · ${x.kind}${x.why ? " · " + x.why : ""}${pass ? " · 🎫 " + pass.name : ""}` };
         const at = d.stops.findIndex(y => goodTime(y.time) && y.time > st.time); d.stops.splice(at < 0 ? d.stops.length : at, 0, st);   // 시간 순서 자리에
         added++;
       });
