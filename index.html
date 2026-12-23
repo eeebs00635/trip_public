@@ -595,7 +595,7 @@ function newTrip({ name, dest, city, places, start, end, withChecklist }) {
 /* 여행지·장소 이름 → 좌표 (무료 오픈스트리트맵 검색)
    - 서버 규칙(1초에 1번)을 지키려고 한 줄로 세워서 1.1초 간격으로 보냄
    - 거절·오류면 다른 무료 검색(Photon)으로 한 번 더 찾음 */
-let geoChain = Promise.resolve(), geoLast = 0, geoNear = null, geoNearName = "";   // geoNear: 지금 보는 여행의 중심 (비슷한 이름은 가까운 곳 먼저)
+let geoChain = Promise.resolve(), geoLast = 0, geoNear = null, geoNearName = "", geoKorea = false;   // geoNear: 지금 보는 여행의 중심 (비슷한 이름은 가까운 곳 먼저)
 // 비슷한 말로도 찾기: 오타·띄어쓰기를 봐주는 Photon → 띄어쓰기 없앤 말 / 호텔·역 같은 말 뺀 말 → 위키데이터 한국어 이름
 async function photon(q) {
   const near = geoNear ? `&lat=${geoNear.lat}&lon=${geoNear.lng}` : "";
@@ -626,7 +626,21 @@ const looser = q => { const t = q.trim(), out = [];
   const cut = t.replace(/\s*(호텔|hotel|역|station|점|본점|지점|공항)$/i, "").trim(); if (cut && cut !== t) out.push(cut);
   return out; };
 const geoCache = {};
-function geocode(q) {
+// 🇰🇷 국내 장소: 카카오 장소 검색(Worker /kakao-place)으로 지점·주소까지 (예: 옥된장 → 옥된장 ○○점들)
+let kakaoOff = false;
+async function kakaoPlaces(q) {
+  if (kakaoOff || !auth || !/[가-힣]/.test(q)) return [];
+  const r = await fetch(AUTH_WORKER + "/kakao-place", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + await idToken() },
+    body: JSON.stringify({ q, x: geoNear ? geoNear.lng : null, y: geoNear ? geoNear.lat : null }) }).catch(() => null);
+  if (!r || !r.ok) { kakaoOff = r ? r.status !== 401 : false; return []; }   // Worker에 기능이 없으면 이번 접속 동안 끔
+  return ((await r.json().catch(() => ({}))).places || []);
+}
+function geocode(q, strict) {                        // strict: 정확히 맞는 것만 (비슷한 말·AI 단계 건너뜀)
+  if (strict) { const k = "s:" + q; if (geoCache[k]) return Promise.resolve(geoCache[k]);
+    const run = async () => { const wait = geoLast + 1100 - Date.now(); if (wait > 0) await new Promise(ok => setTimeout(ok, wait)); geoLast = Date.now();
+      const r = await fetch("https://nominatim.openstreetmap.org/search?format=json&limit=5&accept-language=ko&q=" + encodeURIComponent(q)).catch(() => null);
+      return (geoCache[k] = r && r.ok ? await r.json().catch(() => []) : []); };
+    const p = geoChain.then(run, run); geoChain = p.catch(() => {}); return p; }
   if (!geoCache[q]) try { const v = JSON.parse(localStorage.getItem("travel-note:geo:" + q)); if (v && v.l.length && Date.now() - v.t < 90 * 864e5) geoCache[q] = v.l; } catch (e) {}   // 찾았던 곳은 이 기기에 90일 저장
   if (geoCache[q]) return Promise.resolve(geoCache[q]);
   const run = async () => {
@@ -637,6 +651,7 @@ function geocode(q) {
       const r = await fetch("https://nominatim.openstreetmap.org/search?format=json&limit=5&accept-language=ko&q=" + encodeURIComponent(q));
       if (r.ok) list = await r.json();
     } catch (e) {}
+    if (geoKorea && (!Array.isArray(list) || !list.length)) list = await kakaoPlaces(q).catch(() => []);   // 국내 여행이면 카카오 먼저
     if (!Array.isArray(list) || !list.length) list = await photon(q).catch(e => { if (!Array.isArray(list)) throw e; return []; });
     for (const v of list.length ? [] : looser(q)) { list = await photon(v).catch(() => []); if (list.length) break; }
     if (!list.length) list = await wikiPlace(q).catch(() => []);
@@ -990,7 +1005,7 @@ function route() {
   if (!auth) { syncStop(); return viewLogin(); }           // 로그인해야 쓸 수 있어요
   if (p[0] === "join") { syncStop(); return viewJoin(p[1]); }
   if (!p.length) { syncStop(); rerender = viewHome; return viewHome(); }
-  const t = findTrip(p[1]); geoNear = t && t.center || null; geoNearName = t ? placeName(t) : "";
+  const t = findTrip(p[1]); geoNear = t && t.center || null; geoNearName = t ? placeName(t) : ""; geoKorea = !!t && placesOf(t).some(p => p.dest === "대한민국");
   if (p[0] === "trip" && !t && !route.looked) {            // 이 기기에 아직 없는 여행 → 계정에서 받아 와서 다시
     route.looked = true; app.innerHTML = `<div class="top"><h1><span class="brush">불러오는 중…</span></h1></div>`;
     syncTripList().catch(() => {}).then(() => { route(); route.looked = false; }); return;
@@ -1211,7 +1226,8 @@ async function hotelFind(t, i) {
   if (!h.name.trim()) { box.textContent = "숙소명을 먼저 적어 주세요."; return; }
   box.textContent = "지도에서 찾는 중…";
   try {
-    let r = await geocode(h.name + " " + placeQuery(t)); if (!r.length) r = await geocode(h.name);
+    let r = await geocode(h.name + " " + placeQuery(t), true); if (!r.length) r = await geocode(h.name);
+    const kr = await kakaoPlaces(h.name).catch(() => []); r = geoKorea ? [...kr, ...r] : [...r, ...kr];   // 🇰🇷 국내 숙소 지점도
     hotelResults[i] = r;
     box.innerHTML = r.length ? r.map((p, k) => `<button type="button" data-hpick="${i}:${k}">📍 ${esc(p.display_name.split(",")[0])} <small>${esc(p.display_name.split(",").slice(1).join(",").trim())}</small></button>`).join("") + `<div class="hint">맞는 곳을 누르면 주소가 들어가요.</div>`
       : `못 찾았어요. 영어·현지어 이름으로 바꾸거나 [🗺️ 지도]에서 찾아 주소를 붙여 넣어 주세요.`;
@@ -1482,7 +1498,7 @@ function autoSync(t) {                     // 바뀐 게 있으면 true
       const d = t.days[w.d];
       if (!d || d.stops.some(s => s.auto === w.key) || (d.skip || []).includes(w.key)) continue;
       let at = w.at;
-      if (!at) try { let r = await geocode(w.stop.name); if (!r.length) r = await geocode(w.stop.name + " " + placeQuery(t));
+      if (!at) try { let r = await geocode(w.stop.name); if (!r.length) r = await geocode(w.stop.name + " " + placeQuery(t), true);
         if (!r.length && w.addr) r = await geocode(w.addr);                                                      // 숙소명으로 못 찾으면 주소로
         if (!r.length && (w.addr || "").includes(",")) r = await geocode(w.addr.split(",").slice(1).join(",").trim());   // 주소 앞부분(건물·동) 빼고 한 번 더
         if (r[0]) at = { lat: +r[0].lat, lng: +r[0].lon }; } catch (e) {}
@@ -1543,8 +1559,10 @@ function viewPlan(t, q) {
     <div class="btn3 ctl"><button class="main" id="recommend">✨ 일정 추천</button><button class="main" id="add-stop">➕ 일정 추가</button><button class="dark" id="edit">✏️ 일정 편집</button></div>
   </div>
   <section class="card" style="margin-bottom:0">
-    <div class="box" id="rec-box" hidden style="margin:8px 0"><label class="ef"><span>🎫 교통패스</span><select id="rec-pass"><option value="">패스 없이 (전체 볼거리)</option>${passesFor(t).map(([k, p]) => `<option value="${k}">${esc(p.name)}</option>`).join("")}</select></label>
-      <div class="msg">패스를 고르면 그 패스로 탈 수 있는 역에서 걸어갈 만한(800m 안) 곳만 추천해요.</div>
+    <div class="box" id="rec-box" hidden style="margin:8px 0"><label class="ef"><span>💭 취향</span><input id="rec-taste" maxlength="80" placeholder="예: 쇼핑·카페 위주, 많이 안 걷게"></label>
+      ${passesFor(t).length ? `<label class="ef"><span>🎫 교통패스</span><select id="rec-pass"><option value="">패스 없이 (전체 볼거리)</option>${passesFor(t).map(([k, p]) => `<option value="${k}">${esc(p.name)}</option>`).join("")}</select></label>
+      <div class="msg">패스를 고르면 그 패스로 탈 수 있는 역에서 걸어갈 만한(800m 안) 곳만 추천해요.</div>` : ""}
+      <div class="msg">🤖 지도에 실제로 있는 곳 중에서 AI가 취향에 맞게 골라 순서·시간을 짜요.</div>
       <div class="btn3"><button class="main" type="button" id="rec-go">✨ 추천 시작</button><button type="button" data-close="rec-box">✖ 닫기</button></div></div>
     <form class="box f" id="stop-form" hidden>
       <label>날짜</label><select id="sf-day">${t.days.map((d, i) => `<option value="${i}">${esc(d.label)} · ${esc(d.date)}</option>`).join("")}</select>
@@ -1614,11 +1632,14 @@ function viewPlan(t, q) {
       geocode(placeQuery(t)).then(r => { if (r[0]) { t.center = { lat: +r[0].lat, lng: +r[0].lon }; save(); if (map && !markers.length) map.setView([t.center.lat, t.center.lng], 11); } }).catch(() => {}); }
   }
   $("#tabs").onclick = e => { const b = e.target.closest("[data-v]"); if (!b) return; st.view = +b.dataset.v; tabs(); draw(); };
-  $("#recommend").onclick = e => { if (!passesFor(t).length) return recommendTrip(t, e.currentTarget, st.view);   // 일본이면 교통패스부터 고르기
-    const b = $("#rec-box"); b.hidden = !b.hidden; if (!b.hidden) b.scrollIntoView({ behavior: "smooth", block: "center" }); $("#rec-pass").value = localStorage.getItem("travel-note:pass:" + t.id) || ""; };
+  $("#recommend").onclick = () => {                  // 취향(·일본이면 교통패스) 고르고 추천
+    const b = $("#rec-box"); b.hidden = !b.hidden; if (!b.hidden) b.scrollIntoView({ behavior: "smooth", block: "center" });
+    if ($("#rec-pass")) $("#rec-pass").value = localStorage.getItem("travel-note:pass:" + t.id) || "";
+    $("#rec-taste").value = localStorage.getItem("travel-note:taste:" + t.id) || ""; };
   $("[data-close=rec-box]").onclick = () => { $("#rec-box").hidden = true; };
-  $("#rec-go").onclick = async () => { const k = $("#rec-pass").value; localStorage.setItem("travel-note:pass:" + t.id, k);
-    if (await recommendTrip(t, $("#recommend"), st.view, k)) $("#rec-box").hidden = true; };
+  $("#rec-go").onclick = async () => { const k = $("#rec-pass") ? $("#rec-pass").value : "", taste = $("#rec-taste").value.trim();
+    localStorage.setItem("travel-note:pass:" + t.id, k); localStorage.setItem("travel-note:taste:" + t.id, taste);
+    if (await recommendTrip(t, $("#recommend"), st.view, k, taste)) $("#rec-box").hidden = true; };
   $("#edit").onclick = () => { st.editing = true; $("#bar").hidden = false; draw(); $(".sheet").scrollIntoView({ behavior: "smooth" }); };
   $("#done").onclick = () => { st.editing = false; $("#bar").hidden = true; draw(); };
   function delStop(m) {                             // ⊖ 일정 지우기 (자동으로 넣은 항공·숙박은 다시 안 넣음)
@@ -1697,7 +1718,8 @@ function viewPlan(t, q) {
     const name = $("#sf-name").value.trim(), box = $("#sf-res"); if (!name) return;
     if (!auto) box.textContent = "🔎 지도에서 찾는 중…";
     try {
-      let r = await geocode(name + " " + placeQuery(t)); if (!r.length) r = await geocode(name);
+      let r = await geocode(name + " " + placeQuery(t), true); if (!r.length) r = await geocode(name);   // 여행지 붙인 말은 정확히만 (엉뚱한 '도쿄' 결과 방지)
+      if (!auto) { const kr = await kakaoPlaces(name).catch(() => []); r = geoKorea ? [...kr, ...r] : [...r, ...kr]; }   // 🇰🇷 국내 지점들도 목록에
       formRes = r;
       if (auto) { if (r[0]) formAt = { lat: +r[0].lat, lng: +r[0].lon }; box.textContent = r[0] ? "" : "못 찾았어요. 영어·현지어 이름으로 바꿔 [📍 찾기]를 눌러 주세요."; return; }
       box.innerHTML = r.length ? r.map((p, k) => `<button type="button" data-pk="${k}">📍 ${esc(p.display_name.split(",")[0])} <small>${esc(p.display_name.split(",").slice(1, 4).join(","))}</small></button>`).join("")
@@ -1873,7 +1895,22 @@ async function passStations(c, radius, pass) {
   return els;
 }
 const toMin = v => { const [h, m] = v.split(":").map(Number); return h * 60 + m; };
-async function recommendTrip(t, btn, only, passKey) {      // only: 보고 있는 날만 (전체면 -1) — 일정이 있어도 빈 시간에만 넣음
+// 🤖 AI 일정 짜기: 실제 후보(지도) 중에서만 고르고 순서·시간·한 줄 메모 → Worker /plan-ai. 안 되면 null (거리로 짜는 방식으로)
+let aiPlanOff = false;
+async function aiPlan(t, place, tg, sights, taste, pass) {
+  if (aiPlanOff || !auth || !sights.length) return null;
+  const cands = sights.slice(0, 40), body = { city: placeName(place), taste, pass: pass ? pass.name : "",
+    days: tg.map(x => ({ label: t.days[x.i].label, date: t.days[x.i].date, slots: x.slots, stops: t.days[x.i].stops.filter(s => goodTime(s.time)).map(s => s.time + " " + s.name) })),
+    candidates: cands.map((x, id) => ({ id, name: x.name, kind: x.kind })) };
+  const r = await fetch(AUTH_WORKER + "/plan-ai", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + await idToken() }, body: JSON.stringify(body) }).catch(() => null);
+  if (!r || !r.ok) { aiPlanOff = r ? r.status !== 401 && r.status < 500 : false; return null; }
+  const j = await r.json().catch(() => ({})), used = new Set();
+  const out = tg.map(x => { const d = (j.days || []).find(y => y.label === t.days[x.i].label) || { items: [] };
+    return (d.items || []).filter(it => cands[it.id] && !used.has(it.id) && goodTime(it.time) && used.add(it.id)).slice(0, x.slots.length + 1)
+      .sort((a, b) => a.time.localeCompare(b.time)).map(it => ({ ...cands[it.id], time: it.time, why: String(it.note || "").slice(0, 60) })); });
+  return out.some(d => d.length) ? out : null;
+}
+async function recommendTrip(t, btn, only, passKey, taste = "") {      // only: 보고 있는 날만 (전체면 -1) — 일정이 있어도 빈 시간에만 넣음
   const last = t.days.length - 1;
   const slotsFor = i => {
     const base = t.days.length > 2 && i === 0 ? ["15:00", "17:00"] : t.days.length > 2 && i === last ? ["10:00", "12:00"] : ["10:00", "12:30", "15:00", "17:30"];
@@ -1898,12 +1935,15 @@ async function recommendTrip(t, btn, only, passKey) {      // only: 보고 있�
       return xs; };
     let sights = await pick(6000);
     if (sights.length < need) sights = await pick(20000);   // 작은 도시는 넓혀서 다시
-    sights.forEach(x => have.add(x.name));
-    planDays(sights, tg.map(x => x.slots.length)).forEach((route, k) => {
+    btn.textContent = "🤖 AI가 짜는 중…";
+    const ai = await aiPlan(t, place, tg, sights, taste, pass).catch(() => null);
+    const picked = new Set((ai || []).flat().map(x => x.name)), rest = planDays(sights.filter(x => !picked.has(x.name)), tg.map(x => x.slots.length));
+    tg.map((_, k) => ai && ai[k].length ? ai[k] : rest[k]).forEach((route, k) => {   // AI가 비워 둔 날은 거리로 짜서 채움
       const { i, slots } = tg[k], d = t.days[i];
       route.forEach((x, j) => {
-        const prev = route[j - 1], st = { time: slots[j], name: x.name, lat: +x.lat, lng: +x.lng,
-          mode: prev ? (km(prev, x) < 1.5 ? "walk" : pass ? "subway" : "bus") : "", note: `✨ 추천 · ${x.kind}${pass ? " · 🎫 " + pass.name : ""}` };
+        have.add(x.name);
+        const prev = route[j - 1], st = { time: x.time || slots[j], name: x.name, lat: +x.lat, lng: +x.lng,
+          mode: prev ? (km(prev, x) < 1.5 ? "walk" : pass ? "subway" : "bus") : "", note: `✨ 추천 · ${x.kind}${x.why ? " · " + x.why : ""}${pass ? " · 🎫 " + pass.name : ""}` };
         const at = d.stops.findIndex(y => goodTime(y.time) && y.time > st.time); d.stops.splice(at < 0 ? d.stops.length : at, 0, st);   // 시간 순서 자리에
         added++;
       });
@@ -2067,7 +2107,7 @@ function viewBudget(t, q) {
     if (app.querySelector(".rplan").hidden || !$("#to-plan").checked || !d || !goodTime(time) || !data.place || inPlan(data.day, data.place)) return;
     const stop = { time, name: data.place, mode: "", note: `🧾 ${CATS[data.cat] || ""} ${data.cur} ${data.amount.toLocaleString()}` };
     const i = d.stops.findIndex(x => goodTime(x.time) && x.time > time); d.stops.splice(i < 0 ? d.stops.length : i, 0, stop);
-    (async () => { let g = await geocode(data.place + " " + placeQuery(t)).catch(() => []); if (!g.length) g = await geocode(data.place).catch(() => []);   // 위치는 뒤에서 찾아 지도에 표시
+    (async () => { let g = await geocode(data.place + " " + placeQuery(t), true).catch(() => []); if (!g.length) g = await geocode(data.place).catch(() => []);   // 위치는 뒤에서 찾아 지도에 표시
       if (g[0]) { stop.lat = +g[0].lat; stop.lng = +g[0].lon; save(); } })();
   }
   let editId = null;                                  // 수정 중인 기록 (없으면 새로 추가)
