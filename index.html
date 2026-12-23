@@ -528,12 +528,23 @@ function linkCity(countryEl, cityEl, ownEl) {
 // Day마다 머무는 도시 (d.place = "나라|도시", 안 정하면 첫 여행지)
 const placeKey = p => p.dest + "|" + p.city;
 const dayPlace = (t, d) => placesOf(t).find(p => placeKey(p) === d.place) || placesOf(t)[0];
+// 도시 중심 좌표: 정확히 맞는 검색(나라 이름 포함)만 씀 — 비슷한 말 검색은 엉뚱한 나라(예: 중국)를 줄 수 있어서
+async function cityCenter(p) {
+  let r = await geocode(placeQuery(p), true);
+  if (!r.length) { const en = destQuery(p.dest).toLowerCase();   // 정확 검색이 안 되면 넓게 찾되 그 나라 결과만
+    r = (await geocode(placeQuery(p)).catch(() => [])).filter(x => (x.display_name || "").toLowerCase().includes(en) || (x.display_name || "").includes(p.dest)); }
+  return r[0] ? { lat: +r[0].lat, lng: +r[0].lon } : null;
+}
+const centerChecked = new Set();                      // 이번 접속에서 한 번 확인한 여행지
 async function placeCenter(t, p) {                  // 여행지 중심 좌표 (찾으면 저장해서 다음엔 바로)
-  const first = p === placesOf(t)[0] || !t.places || !t.places.length;
-  if (first && t.center) return t.center;
-  if (!first && p.lat != null) return { lat: +p.lat, lng: +p.lng };
-  const r = await geocode(placeQuery(p)); if (!r[0]) throw new Error(`${placeName(p)} 위치를 찾지 못했어요`);
-  const c = { lat: +r[0].lat, lng: +r[0].lon }; if (first) t.center = c; else { p.lat = c.lat; p.lng = c.lng; } return c;
+  const first = p === placesOf(t)[0] || !t.places || !t.places.length, k = t.id + "|" + placeKey(p);
+  const had = first ? t.center : p.lat != null ? { lat: +p.lat, lng: +p.lng } : null;
+  if (had && centerChecked.has(k)) return had;
+  const c = await cityCenter(p).catch(() => null); centerChecked.add(k);
+  if (had && (!c || km(had, c) < 150)) return had;     // 저장된 중심이 맞으면 그대로, 150km 넘게 어긋나 있으면 고침
+  if (!c) { if (had) return had; throw new Error(`${placeName(p)} 위치를 찾지 못했어요`); }
+  if (first) t.center = c; else { p.lat = c.lat; p.lng = c.lng; }
+  save(); return c;
 }
 // 여행지 여러 곳: [＋ 여행지 추가]로 쌓고 ✕로 뺌. 고른 채 추가 안 누른 곳도 함께 들어감
 function multiPlace(countryEl, getCity, box, addBtn, list = [], curFirst = false) {
@@ -1141,7 +1152,7 @@ function viewHome() {
     const t = newTrip(v), btn = e.submitter || $("#step2 [type=submit]"); btn.disabled = true;
     createOnServer(t).then(() => {
       trips.push(t); saveLocal(); location.hash = `#/trip/${t.id}`;
-      geocode(placeQuery(t)).then(r => { if (r[0]) { t.center = { lat: +r[0].lat, lng: +r[0].lon }; save(); } }).catch(() => {});
+      cityCenter(t).then(c => { if (c) { t.center = c; save(); } }).catch(() => {});
     }, err => { btn.disabled = false; alert("여행을 계정에 저장하지 못했어요. 인터넷 연결을 확인해 주세요. (" + err.message + ")"); });
   };
 }
@@ -1443,7 +1454,7 @@ function viewSettings(t) {
     const destChanged = t.dest !== ps[0].dest || t.city !== ps[0].city;
     Object.assign(t, { name: $("#s-name").value.trim(), dest: ps[0].dest, city: ps[0].city, places: ps, start, end });
     t.days = makeDays(t, t.days); save();
-    if (destChanged) geocode(placeQuery(t)).then(r => { if (r[0]) { t.center = { lat: +r[0].lat, lng: +r[0].lon }; save(); } }).catch(() => {});
+    if (destChanged) cityCenter(t).then(c => { if (c) { t.center = c; save(); } }).catch(() => {});
     location.hash = `#/trip/${t.id}`;   // 저장하면 준비 페이지로
   };
   $("#export").onclick = async () => {
@@ -1657,9 +1668,10 @@ function viewPlan(t, q) {
     });
     if (!mapOnly) { $("#list").innerHTML = html; $("#list").classList.toggle("editing", st.editing); }
     if (bounds.length) map.fitBounds(bounds, { padding: [30, 30], maxZoom: 15 });
-    else if (t.center) map.setView([t.center.lat, t.center.lng], 12);
+    else if (t.center) { map.setView([t.center.lat, t.center.lng], 12);
+      placeCenter(t, placesOf(t)[0]).then(c => { if (map && !markers.length) map.setView([c.lat, c.lng], 12); }).catch(() => {}); }   // 잘못 저장된 중심(다른 나라)이면 고쳐서 옮김
     else { map.setView([30, 20], 2);       // 여행지 위치가 없으면 다시 찾아서 옮김
-      geocode(placeQuery(t)).then(r => { if (r[0]) { t.center = { lat: +r[0].lat, lng: +r[0].lon }; save(); if (map && !markers.length) map.setView([t.center.lat, t.center.lng], 11); } }).catch(() => {}); }
+      cityCenter(t).then(c => { if (c) { t.center = c; save(); if (map && !markers.length) map.setView([t.center.lat, t.center.lng], 11); } }).catch(() => {}); }
   }
   $("#tabs").onclick = e => { const b = e.target.closest("[data-v]"); if (!b) return; st.view = +b.dataset.v; tabs(); draw(); };
   $("#del-all").onclick = () => {                     // 🗑 보고 있는 범위(전체 / 그 Day)의 일정 모두 지우기
