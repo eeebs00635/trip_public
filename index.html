@@ -1348,6 +1348,18 @@ function viewPrep(t) {
     };
     document.addEventListener("pointermove", move); document.addEventListener("pointerup", up); document.addEventListener("pointercancel", up);
   };
+  // 💾 저장 → 일정에 출발·도착·체크인 등 장소가 실제로 들어갔는지 확인 → 서버에 올린 뒤 창 닫기
+  async function saveToPlan(b, k, it) {
+    const note = b.closest(".note"), msg = note.querySelector(".save-msg") || note.appendChild(Object.assign(document.createElement("div"), { className: "msg save-msg" }));
+    const btns = note.querySelectorAll("button"); btns.forEach(x => x.disabled = true); const label = b.textContent; b.textContent = "⏳ 일정에 넣는 중…"; msg.textContent = "";
+    try {
+      await autoSync(t); await autoSync(t);           // 이미 돌던 반영이 있으면 끝난 뒤 최신 내용으로 한 번 더
+      const missing = autoWanted(t).filter(w => w.src === it).filter(w => { const d = t.days[w.d]; return d && !d.stops.some(s => s.auto === w.key) && !(d.skip || []).includes(w.key); });
+      if (missing.length) throw new Error(`📍 '${missing[0].stop.name}' 위치를 지도에서 못 찾았어요. [📍 찾기]로 장소를 골라 주세요.`);
+      saveLocal(); if (sync.t === t) { clearTimeout(sync.timer); await pushNow(); }   // 일행에게도 바로
+      viewPrep.editing = { ...viewPrep.editing, [k + ":" + t[k].indexOf(it)]: false }; viewPrep(t); setSync("✅ 저장했어요 · 일정에 반영됨");
+    } catch (e) { msg.textContent = e.message.startsWith("📍") ? e.message : "⚠️ 일정에 넣지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요."; btns.forEach(x => x.disabled = false); b.textContent = label; }
+  }
   app.onclick = e => {
     const rx = e.target.closest("[data-rmx]");               // ⊖ 누르면 그 항목 삭제 (편집 화면은 그대로)
     if (rx) { const [k, i] = rx.dataset.rmx.split(":"), it = t[k][+i];
@@ -1378,9 +1390,11 @@ function viewPrep(t) {
     }
     const edits = (k, i) => { const e = Object.fromEntries(Object.entries(editing).filter(([x]) => !x.startsWith(k + ":") && x !== "addTrans")); if (i != null) e[k + ":" + i] = true; viewPrep.editing = e; };
     if ("addtrans" in b.dataset) { viewPrep.editing = { ...editing, addTrans: !editing.addTrans }; return viewPrep(t); }   // ＋ 추가 → 항공·기차·버스 고르기
-    if (b.dataset.edit) { viewPrep.editing = { ...editing, [b.dataset.edit]: !editing[b.dataset.edit] };
-      autoSync(t).then(ch => ch && save());   // 저장하자마자 뒤에서 일정에 넣어 둠 → 일정 페이지가 바로 보임
-      return viewPrep(t); }
+    if (b.dataset.edit) {
+      const [k, i] = b.dataset.edit.split(":"), it = t[k] && t[k][+i];
+      if (!editing[b.dataset.edit] || !it) { viewPrep.editing = { ...editing, [b.dataset.edit]: !editing[b.dataset.edit] }; return viewPrep(t); }
+      return saveToPlan(b, k, it);                    // 💾 저장: 일정에 장소가 들어간 걸 확인한 뒤에 닫음
+    }
     if (b.dataset.sel) { viewPrep.editing = { ...editing, ["sel:" + b.dataset.sel]: !editing["sel:" + b.dataset.sel] }; return viewPrep(t); }
     if (b.dataset.new === "hotels") { const last = t.hotels[t.hotels.length - 1]; t.hotels.push({ ...TEMPLATES.hotels, inDate: (last && last.outDate) || t.start, outDate: t.end }); edits("hotels", t.hotels.length - 1); save(); return viewPrep(t); }
     if (b.dataset.new) { const k = b.dataset.new; t[k].push({ ...TEMPLATES[k], ...([RIDE, FLIGHT].includes(TEMPLATES[k]) ? { date: t[k].length ? t.end : t.start, label: t[k].length ? "오는 편" : "가는 편" } : {}) }); edits(k, t[k].length - 1); save(); return viewPrep(t); }
