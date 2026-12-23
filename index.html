@@ -1288,7 +1288,7 @@ function viewPrep(t) {
             : key === "flights" && k === "company" ? `<div class="hrow"><input ${at} value="${esc(v)}" placeholder="예: KE703"><button type="button" class="small" data-fsearch="${i}">🔎 정보 보기</button></div>`
             : `<input ${at} value="${esc(v)}">`;
           return `<label class="ef"><span>${name}</span>${input}</label>`; }).join("")}
-          <div class="btns" style="justify-content:flex-end"><button class="small danger" data-rm="${key}:${i}">삭제</button><button class="small main" data-edit="${key}:${i}">💾 저장</button></div></div>`; };
+          <div class="btns" style="justify-content:flex-end"><button class="small danger" data-rm="${key}:${i}">삭제</button><button class="small main" data-edit="${key}:${i}">💾 저장</button></div><div class="msg save-msg">${esc((viewPrep.msgs || {})[key + ":" + i] || "")}</div></div>`; };
   const head = (no, title, sel, has, newBtn) => `<h2><span class="no">${no}</span> <span class="t">${title}</span><span class="acts">${newBtn}${has && editing["sel:" + sel] ? `<button class="small ${editing["sel:" + sel] ? "main" : ""}" data-sel="${sel}">${editing["sel:" + sel] ? "✔ 완료" : "✏️ 수정"}</button>` : ""}</span></h2>`;
   const TR = { flights: ride(""), trains: ride(""), buses: ride("") };   // 아이콘은 소제목(✈️ 항공 등)에만
   const trans = ["flights", "trains", "buses"].flatMap(k => t[k].map((it, i) => ({ k, i, at: (it.date || "") + " " + (goodTime(it.fromTime) ? it.fromTime : "99") })))
@@ -1350,15 +1350,19 @@ function viewPrep(t) {
   };
   // 💾 저장 → 일정에 출발·도착·체크인 등 장소가 실제로 들어갔는지 확인 → 서버에 올린 뒤 창 닫기
   async function saveToPlan(b, k, it) {
+    const idx = t[k].indexOf(it), id = k + ":" + idx, cur = () => t[k][idx];   // 실시간 동기화로 항목 객체가 바뀔 수 있어 자리(번호)로 찾음
     const note = b.closest(".note"), msg = note.querySelector(".save-msg") || note.appendChild(Object.assign(document.createElement("div"), { className: "msg save-msg" }));
-    const btns = note.querySelectorAll("button"); btns.forEach(x => x.disabled = true); const label = b.textContent; b.textContent = "⏳ 일정에 넣는 중…"; msg.textContent = "";
+    const say = text => { viewPrep.msgs = { ...(viewPrep.msgs || {}), [id]: text }; const m = app.querySelector(`[data-edit="${id}"]`); const box = m && m.closest(".note").querySelector(".save-msg"); if (box) box.textContent = text; };   // 화면이 다시 그려져도 안내가 남게
+    const btns = note.querySelectorAll("button"); btns.forEach(x => x.disabled = true); const label = b.textContent; b.textContent = "⏳ 일정에 넣는 중…"; msg.textContent = ""; say("⏳ 일정에 넣는 중…");
     try {
+      const mineKeys = new Set(autoWanted(t).filter(w => w.src === cur()).map(w => w.base || w.key));   // 다시 저장하면 지웠던 자동 일정도 다시 넣음
+      t.days.forEach(d => { if (d.skip) d.skip = d.skip.filter(k => ![...mineKeys].some(m => k.startsWith(m))); });
       await autoSync(t); await autoSync(t);           // 이미 돌던 반영이 있으면 끝난 뒤 최신 내용으로 한 번 더
-      const missing = autoWanted(t).filter(w => w.src === it).filter(w => { const d = t.days[w.d]; return d && !d.stops.some(s => s.auto === w.key) && !(d.skip || []).includes(w.key); });
+      const missing = autoWanted(t).filter(w => w.src === cur()).filter(w => { const d = t.days[w.d]; return d && !d.stops.some(s => s.auto === w.key) && !(d.skip || []).includes(w.key); });
       if (missing.length) throw new Error(`📍 '${missing[0].stop.name}' 위치를 지도에서 못 찾았어요. [📍 찾기]로 장소를 골라 주세요.`);
-      saveLocal(); if (sync.t === t) { clearTimeout(sync.timer); await pushNow(); }   // 일행에게도 바로
-      viewPrep.editing = { ...viewPrep.editing, [k + ":" + t[k].indexOf(it)]: false }; viewPrep(t); setSync("✅ 저장했어요 · 일정에 반영됨");
-    } catch (e) { msg.textContent = e.message.startsWith("📍") ? e.message : "⚠️ 일정에 넣지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요."; btns.forEach(x => x.disabled = false); b.textContent = label; }
+      say(""); saveLocal(); if (sync.t === t) { clearTimeout(sync.timer); await pushNow(); }   // 일행에게도 바로
+      viewPrep.editing = { ...viewPrep.editing, [id]: false }; viewPrep(t); setSync("✅ 저장했어요 · 일정에 반영됨");
+    } catch (e) { say(e.message.startsWith("📍") ? e.message : "⚠️ 일정에 넣지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요."); btns.forEach(x => x.disabled = false); b.textContent = label; }
   }
   app.onclick = e => {
     const rx = e.target.closest("[data-rmx]");               // ⊖ 누르면 그 항목 삭제 (편집 화면은 그대로)
@@ -1537,8 +1541,8 @@ function autoSync(t) {                     // 바뀐 게 있으면 true
       if (i < 0) i = goodTime(s.time) || w.end ? d.stops.length : 0;
       d.stops.splice(i, 0, s); changed = true;
     }
-    autoBusy = null; return changed;
-  })();
+    return changed;
+  })().finally(() => { autoBusy = null; });   // 기다릴 게 없어 바로 끝나도 꼭 비움 (안 비우면 그 뒤 반영이 멈춤)
 }
 const linkify = s => esc(s).replace(/https?:\/\/[^\s()<>"]+/g, u => `<a class="lnk" href="${u}" target="_blank" rel="noopener">🔗 링크</a>`);
 // 고치는 창을 그 항목 바로 아래로 옮겼다가(inline) 목록을 다시 그리기 전에 제자리로 돌려놓음
@@ -1601,7 +1605,7 @@ function viewPlan(t, q) {
   </section>
   <section class="card sheet"><h2><span class="no">2</span> <span class="t">일정</span></h2>${ART.camera}
     <div id="list"></div><span class="sheet-ticket">${ART.ticket}</span></section>
-  <div class="bar" id="bar" hidden><button class="main" id="done">✔ 완료</button><span class="hint">☰를 끌어서 순서를 바꾸고, ⊖를 누르면 지워요.</span></div>
+  <div class="bar" id="bar" hidden><button class="main" id="done">✔ 완료</button><button class="danger" id="del-all">🗑 전체 삭제</button><span class="hint">☰를 끌어서 순서를 바꾸고, ⊖를 누르면 지워요.</span></div>
   <div class="foot">${stampHTML(t)}</div>`;
 
   map = L.map($("#map"));
@@ -1658,6 +1662,13 @@ function viewPlan(t, q) {
       geocode(placeQuery(t)).then(r => { if (r[0]) { t.center = { lat: +r[0].lat, lng: +r[0].lon }; save(); if (map && !markers.length) map.setView([t.center.lat, t.center.lng], 11); } }).catch(() => {}); }
   }
   $("#tabs").onclick = e => { const b = e.target.closest("[data-v]"); if (!b) return; st.view = +b.dataset.v; tabs(); draw(); };
+  $("#del-all").onclick = () => {                     // 🗑 보고 있는 범위(전체 / 그 Day)의 일정 모두 지우기
+    const days = st.view < 0 ? t.days : [t.days[st.view]], n = days.reduce((a, d) => a + d.stops.length, 0);
+    if (!n) return alert("지울 일정이 없어요.");
+    if (!confirm(`${st.view < 0 ? "전체" : t.days[st.view].label} 일정 ${n}개를 모두 삭제할까요? 되돌릴 수 없어요.\n(항공·숙박에서 자동으로 넣은 일정도 다시 들어오지 않아요)`)) return;
+    days.forEach(d => { d.skip = [...new Set([...(d.skip || []), ...d.stops.filter(x => x.auto).map(x => x.auto)])]; d.stops = []; });
+    save(); draw();
+  };
   $("#recommend").onclick = () => {                  // 취향(·일본이면 교통패스) 고르고 추천
     const b = $("#rec-box"); b.hidden = !b.hidden; if (!b.hidden) b.scrollIntoView({ behavior: "smooth", block: "center" });
     const on = (box, v) => box && box.querySelectorAll("input").forEach(x => x.checked = v.split(",").includes(x.value));   // 지난번 고른 것 기억
@@ -2045,7 +2056,7 @@ function viewBudget(t, q) {
       <span></span><div><div class="btn3"><button class="main" type="submit" id="save">💾 저장</button><button type="button" class="danger" id="del-item" hidden>🗑 삭제</button><button type="button" id="close-add">✖ 닫기</button></div><div class="msg" id="msg"></div></div>
     </form>
     <div class="box"><div class="chips showcur" id="showcur">${[...new Set([localCur, "KRW"])].map(c => `<label><input type="radio" name="showcur" value="${c}" ${c === showCur ? "checked" : ""}>${`${c} 기준`}</label>`).join("")}</div><div id="list"></div></div></section>
-  <div class="bar" id="bbar" hidden><button class="main" id="bdone">✔ 완료</button><span class="hint">⊖를 누르면 지워요.</span></div>
+  <div class="bar" id="bbar" hidden><button class="main" id="bdone">✔ 완료</button><button class="danger" id="bdel-all">🗑 전체 삭제</button><span class="hint">⊖를 누르면 지워요.</span></div>
   <section class="card"><h2><span class="no">2</span> <span class="t">집계</span></h2>
     <div class="charts"><div class="box chart"><h3>👤 결제자별</h3><div id="c-payer"></div></div><div class="box chart"><h3>🏷️ 구분별</h3><div id="c-cat"></div></div></div></section>
   <div class="foot">${ART.suitcase}${stampHTML(t)}</div>`;
@@ -2155,6 +2166,12 @@ function viewBudget(t, q) {
   function openAdd(open) { $("#form").hidden = !open; if (open) { $("#form").scrollIntoView({ behavior: "smooth", block: "start" }); } else { $("#msg").textContent = ""; editId = null; $("#del-item").hidden = true; } }
   swipeEdit(".item[data-sw]", () => { if (!bedit) { bedit = true; render(); } });
   $("#bdone").onclick = () => { bedit = false; render(); };
+  $("#bdel-all").onclick = async () => {              // 🗑 보고 있는 범위(전체 / 그 Day)의 기록 모두 지우기 (영수증 포함)
+    const list = scoped(); if (!list.length) return alert("지울 기록이 없어요.");
+    if (!confirm(`${view} 기록 ${list.length}건을 모두 삭제할까요? 첨부한 영수증도 함께 지워지고 되돌릴 수 없어요.`)) return;
+    for (const it of list) for (const f of it.files || []) { await files.del(f.key).catch(() => {}); if (f.shared && t.share) db(`trips/${t.share}/receipts/${f.key}`, "DELETE").catch(() => {}); }
+    const gone = new Set(list.map(x => x.id)); B.items = B.items.filter(x => !gone.has(x.id)); bedit = false; save(); openAdd(false); render();
+  };
   function openEdit(it) { showPlanRow(false);                             // ✏️ 수정: 기록 내용을 금액 추가 칸에 채워서 열기
     editId = it.id; $("#del-item").hidden = false;
     const radio = (n, v) => { const r = app.querySelector(`[name=${n}][value="${CSS.escape(v)}"]`); if (r) r.checked = true; };
