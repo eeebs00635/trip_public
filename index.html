@@ -175,7 +175,7 @@
   .note.pickable { position:relative; margin-left:34px !important; margin-right:34px !important; cursor:pointer; } .note.pickable:active { background:#eef0fb; } .note.pickable.dragging { opacity:.6; }
   .note.pickable { font-size:.88em; } .note.pickable .tag { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }   /* 좁아진 만큼 글자도 작게 */
   .note.pickable .drag { position:absolute; right:-32px; top:50%; transform:translateY(-50%); padding:6px; }   /* 수정 모드: 칸을 좁히고 왼쪽 가운데 ☐ · 오른쪽 가운데 ☰ */
-  .pick-note { position:absolute; left:-30px; top:50%; transform:translateY(-50%); width:22px; height:22px; margin:0; accent-color:var(--pen); pointer-events:none; }
+  .pick-minus { position:absolute; left:-32px; top:50%; transform:translateY(-50%); }
   .close-row { display:flex; justify-content:center; margin-top:8px; }
   input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=range]), select { height:31px; padding-top:0; padding-bottom:0; line-height:29px; box-sizing:border-box; }   /* 모든 입력 칸 같은 높이 */
   body.lined .note .ef { margin-bottom:4px; line-height:1.3; }
@@ -1276,7 +1276,7 @@ function viewPrep(t) {
   const editing = viewPrep.editing || {};
   const n = nightsOf(t);
   const item = (key, i, render) => { const it = t[key][i]; return !editing[key + ":" + i]       // 보기 / [✏️ 수정]을 누르면 ☐ 체크 → 고를 항목을 누르면 입력 칸 + [💾 저장]
-        ? (editing["sel:" + (key === "hotels" ? key : "trans")] ? render(it).replace('<div class="note">', `<div class="note pickable" data-pick="${key}:${i}"><input type="checkbox" class="pick-note" tabindex="-1">${key === "hotels" ? `<span class="drag" title="끌어서 순서 바꾸기">☰</span>` : ""}`) : render(it).replace('<div class="note">', `<div class="note" data-sw="${key}:${i}">`))
+        ? (editing["sel:" + (key === "hotels" ? key : "trans")] ? render(it).replace('<div class="note">', `<div class="note pickable" data-pick="${key}:${i}"><button class="minus pick-minus" data-rmx="${key}:${i}" aria-label="삭제">−</button>${key === "hotels" ? `<span class="drag" title="끌어서 순서 바꾸기">☰</span>` : ""}`) : render(it).replace('<div class="note">', `<div class="note" data-sw="${key}:${i}">`))
         : `<div class="note">${key === "hotels" ? hotelEdit(it, i) : Object.keys(TEMPLATES[key]).map(k => {
           const v = it[k] ?? "", at = `data-k="${key}" data-i="${i}" data-f="${k}"`;
           const name = k === "company" ? ({ flights: "항공편", trains: "기차명", buses: "버스명" }[key] || LABELS[k]) : LABELS[k];
@@ -1289,7 +1289,7 @@ function viewPrep(t) {
             : `<input ${at} value="${esc(v)}">`;
           return `<label class="ef"><span>${name}</span>${input}</label>`; }).join("")}
           <div class="btns" style="justify-content:flex-end"><button class="small danger" data-rm="${key}:${i}">삭제</button><button class="small main" data-edit="${key}:${i}">💾 저장</button></div></div>`; };
-  const head = (no, title, sel, has, newBtn) => `<h2><span class="no">${no}</span> <span class="t">${title}</span><span class="acts">${newBtn}${has ? `<button class="small ${editing["sel:" + sel] ? "main" : ""}" data-sel="${sel}">${editing["sel:" + sel] ? "✔ 완료" : "✏️ 수정"}</button>` : ""}</span></h2>`;
+  const head = (no, title, sel, has, newBtn) => `<h2><span class="no">${no}</span> <span class="t">${title}</span><span class="acts">${newBtn}${has && editing["sel:" + sel] ? `<button class="small ${editing["sel:" + sel] ? "main" : ""}" data-sel="${sel}">${editing["sel:" + sel] ? "✔ 완료" : "✏️ 수정"}</button>` : ""}</span></h2>`;
   const TR = { flights: ride(""), trains: ride(""), buses: ride("") };   // 아이콘은 소제목(✈️ 항공 등)에만
   const trans = ["flights", "trains", "buses"].flatMap(k => t[k].map((it, i) => ({ k, i, at: (it.date || "") + " " + (goodTime(it.fromTime) ? it.fromTime : "99") })))
     .sort((a, b) => a.at < b.at ? -1 : a.at > b.at ? 1 : 0);   // 항공·기차·버스를 날짜·시간 순으로 한 칸에 (입력한 것만 보임)
@@ -1331,7 +1331,7 @@ function viewPrep(t) {
     if (["flights", "trains", "buses"].includes(d.k) && (d.f === "from" || d.f === "to")) { o[d.f + "Lat"] = ""; o[d.f + "Lng"] = ""; }
     if (d.f === "inDate" || d.f === "outDate") { const ps = e.target.parentElement.querySelectorAll("input"); ps.forEach(x => x.classList.toggle("bad", !!(o.inDate && o.outDate && o.outDate < o.inDate))); }
     save(); } };
-  swipeEdit("[data-sw]", el => { const [k, i] = el.dataset.sw.split(":"); viewPrep.editing = { ...viewPrep.editing, [k + ":" + i]: true }; viewPrep(t); });   // 꾸욱 누르면 그 항목 수정
+  swipeEdit("[data-sw]", el => { const k = el.dataset.sw.split(":")[0]; viewPrep.editing = { ...viewPrep.editing, ["sel:" + (k === "hotels" ? k : "trans")]: true }; viewPrep(t); });   // 꾸욱 누르면 편집 화면(⊖ 삭제, 누르면 수정)
   app.onchange = e => { const d = e.target.dataset; if (d.k === "hotels" && d.f === "name" && e.target.value.trim()) hotelFind(t, +d.i);
     if (["flights", "trains", "buses"].includes(d.k) && (d.f === "from" || d.f === "to") && e.target.value.trim()) spotFind(t, d.k, +d.i, d.f, true); };
   app.onpointerdown = e => {                       // ☰ 끌어서 항공·기차·숙박 순서 바꾸기
@@ -1349,6 +1349,9 @@ function viewPrep(t) {
     document.addEventListener("pointermove", move); document.addEventListener("pointerup", up); document.addEventListener("pointercancel", up);
   };
   app.onclick = e => {
+    const rx = e.target.closest("[data-rmx]");               // ⊖ 누르면 그 항목 삭제 (편집 화면은 그대로)
+    if (rx) { const [k, i] = rx.dataset.rmx.split(":"), it = t[k][+i];
+      if (confirm(`"${it.name || it.company || [it.from, it.to].filter(Boolean).join(" → ") || it.label || "이 항목"}"을(를) 삭제할까요?`)) { t[k].splice(+i, 1); save(); viewPrep(t); } return; }
     const pk = e.target.closest("[data-pick]");
     if (pk && !e.target.closest("a, .drag")) {               // 수정할 항목 고르기 → 그 항목 입력 칸 열기
       const [k, i] = pk.dataset.pick.split(":"); viewPrep.editing = { ...editing, ["sel:" + (k === "hotels" ? k : "trans")]: false, [k + ":" + i]: true }; return viewPrep(t);
