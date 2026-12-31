@@ -324,6 +324,7 @@
   .payck { display:flex; flex-wrap:wrap; gap:4px 12px; align-items:center; flex:1; }
   .payck label { display:inline-flex; align-items:center; gap:4px; font-weight:700; color:var(--pen-d); white-space:nowrap; }
   .payck input { width:18px; height:18px; margin:0; }
+  .payck .pdel { border:0; background:none; color:#bbb; padding:0 2px; min-height:0; font-size:.8em; line-height:1; }
   .payers { display:flex; flex-wrap:wrap; gap:6px; margin:8px 0; align-items:center; }
   .payers span { display:inline-flex; gap:4px; align-items:center; padding:0 4px 0 10px; border:2px solid var(--pen); border-radius:999px; color:var(--pen-d); font-weight:700; background:#fff; }
   .payers span button { border:0; padding:0 4px; color:#b33; background:none; }
@@ -1050,6 +1051,10 @@ async function leaveTrip(t) {
   const others = Object.keys(m || {}).filter(u => u !== auth.uid), alone = !others.length && owner === auth.uid;
   if (!confirm(alone ? `'${t.name}' 여행에는 나 혼자예요. 나가면 여행이 삭제되고 되돌릴 수 없어요. 나갈까요?`
     : `'${t.name}' 여행에서 나갈까요? 내 목록에서만 빠지고, 일행(${others.map(u => m[u].name).join(", ")})은 계속 쓸 수 있어요.`)) return;
+  if (!alone && myName()) try {                     // 나가기 전에 가계부 결제자에서 내 이름 빼기 (나간 뒤엔 쓸 권한이 없어서 먼저)
+    const P = listOf(await db(`trips/${t.id}/data/budget/payers`)).filter(p => p !== myName());
+    await db(`trips/${t.id}/data`, "PATCH", { "budget/payers": P.length ? P : ["나"] });
+  } catch (e) {}
   try {
     await db("", "PATCH", alone ? { [`trips/${t.id}`]: null, [`users/${auth.uid}/trips/${t.id}`]: null }
       : { [`trips/${t.id}/members/${auth.uid}`]: null, [`users/${auth.uid}/trips/${t.id}`]: null });
@@ -2128,7 +2133,7 @@ function viewBudget(t, q) {
     app.querySelectorAll("#payer input").forEach(x => x.checked = ps.includes(x.value)); };
   function payersUI() {
     const cur = getPayer();   // 결제자는 ☑ 체크박스로 여러 명 고를 수 있음 (함께 낸 돈)
-    $("#payer").innerHTML = B.payers.map(p => `<label><input type="checkbox" value="${esc(p)}">${esc(p)}</label>`).join("");
+    $("#payer").innerHTML = B.payers.map(p => `<label><input type="checkbox" value="${esc(p)}">${esc(p)}<button type="button" class="pdel" data-pdel="${esc(p)}" aria-label="결제자에서 빼기">✕</button></label>`).join("");
     const keep = cur.split(", ").filter(p => B.payers.includes(p)).join(", ");
     setPayer(keep || B.payers[0]);
     $("#rates").innerHTML = Object.entries(B.rates).filter(([c]) => c !== B.base).map(([c, r]) => `<label>1 ${c} =<input type="number" step="0.0001" min="0" data-cur="${c}" value="${r}"></label>`).join("") + `<div class="hint">원화(KRW) 기준</div>`;
@@ -2281,6 +2286,9 @@ function viewBudget(t, q) {
   $("#tabs").onclick = e => { const b = e.target.closest("[data-v]"); if (b) { view = b.dataset.v; render(); } };
   $("#tabs").onscroll = tabBar;
   $("#showcur").onchange = e => { showCur = e.target.value; localStorage.setItem(SHOW_KEY, showCur); render(); };
+  $("#payer").onclick = e => {                       // 결제자 ✕: 목록에서 빼기 (여행에서 나간 사람 등)
+    const pd = e.target.closest("[data-pdel]"); if (!pd) return; e.preventDefault();
+    const n = pd.dataset.pdel; if (B.payers.length > 1 && confirm(`'${n}'을(를) 결제자 목록에서 뺄까요? (이미 적은 기록은 그대로 남아요)`)) { B.payers = B.payers.filter(x => x !== n); save(); payersUI(); render(); } };
   $("#list").onclick = async e => {
     const r = e.target.closest(".receipt");
     if (r) { e.preventDefault(); const it = B.items.find(x => x.id === r.dataset.id); return showViewer(it.files[r.dataset.k], t); }
